@@ -1,0 +1,2626 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>遊び大全風ルドー (Ludo)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: radial-gradient(circle at center, #fdf8f0 0%, #e6d7c3 100%);
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 木製ボードフレームの質感 */
+        .wood-board {
+            background: linear-gradient(145deg, #c68b59, #a06636);
+            box-shadow: 
+                0 20px 35px -10px rgba(60, 35, 15, 0.45),
+                inset 0 2px 4px rgba(255, 255, 255, 0.4),
+                inset 0 -4px 8px rgba(50, 25, 5, 0.5);
+        }
+
+        .board-inner {
+            background-color: #faf6f0;
+            box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.25);
+        }
+
+        /* 15x15 ボードグリッド */
+        .ludo-grid {
+            display: grid;
+            grid-template-columns: repeat(15, 1fr);
+            grid-template-rows: repeat(15, 1fr);
+            width: 100%;
+            height: 100%;
+            gap: 1px;
+            background-color: #d6cbbd;
+        }
+
+        .cell {
+            background-color: #fffdf9;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 各プレイヤーカラー */
+        .bg-p0 { background-color: #ef4444; } /* 赤 (Red) */
+        .bg-p1 { background-color: #22c55e; } /* 緑 (Green) */
+        .bg-p2 { background-color: #eab308; } /* 黄 (Yellow) */
+        .bg-p3 { background-color: #3b82f6; } /* 青 (Blue) */
+
+        .bg-p0-light { background-color: #fee2e2; }
+        .bg-p1-light { background-color: #dcfce7; }
+        .bg-p2-light { background-color: #fef9c3; }
+        .bg-p3-light { background-color: #dbeafe; }
+
+        /* コマの立体感とアニメーション */
+        .piece {
+            position: absolute;
+            width: 78%;
+            height: 78%;
+            border-radius: 9999px;
+            border: 2.5px solid #ffffff;
+            box-shadow: 
+                0 4px 6px rgba(0, 0, 0, 0.35),
+                inset 0 -3px 5px rgba(0, 0, 0, 0.25),
+                inset 0 3px 5px rgba(255, 255, 255, 0.6);
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), left 0.16s ease-out, top 0.16s ease-out;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        .piece::after {
+            content: '';
+            width: 45%;
+            height: 45%;
+            border-radius: 9999px;
+            border: 1.5px solid rgba(255, 255, 255, 0.55);
+        }
+
+        /* 選択可能なコマの強調アニメーション */
+        .piece.movable {
+            pointer-events: auto;
+            cursor: pointer;
+            z-index: 35;
+            animation: pulse-bounce 0.85s infinite alternate ease-in-out;
+            box-shadow: 
+                0 0 0 3px rgba(255, 255, 255, 0.95),
+                0 0 14px 4px rgba(250, 204, 21, 0.9),
+                0 6px 10px rgba(0, 0, 0, 0.4);
+        }
+
+        @keyframes pulse-bounce {
+            0% { transform: translate(-50%, -50%) scale(1.05); }
+            100% { transform: translate(-50%, -55%) scale(1.25); }
+        }
+
+        /* 3D風サイコロ */
+        .dice-box {
+            width: 68px;
+            height: 68px;
+            background: linear-gradient(145deg, #ffffff, #e6e2da);
+            border-radius: 16px;
+            box-shadow: 
+                0 8px 15px rgba(0, 0, 0, 0.2),
+                inset 0 2px 3px #ffffff,
+                inset 0 -4px 6px rgba(0, 0, 0, 0.15);
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            padding: 10px;
+            gap: 2px;
+            transition: transform 0.15s ease;
+        }
+
+        .dice-rolling {
+            animation: dice-shake 0.35s infinite linear;
+        }
+
+        @keyframes dice-shake {
+            0% { transform: rotate(0deg) scale(1.08); }
+            25% { transform: rotate(-14deg) scale(1.12); }
+            50% { transform: rotate(0deg) scale(1.08); }
+            75% { transform: rotate(14deg) scale(1.12); }
+            100% { transform: rotate(0deg) scale(1.08); }
+        }
+
+        .pip {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            background-color: #292524;
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+            opacity: 0;
+            transform: scale(0.5);
+            transition: opacity 0.1s, transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .pip.red-pip {
+            background-color: #dc2626;
+        }
+
+        .pip.active {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        /* ゴール中央の4色三角形 */
+        .goal-center {
+            background: conic-gradient(
+                from -45deg,
+                #22c55e 0deg 90deg,
+                #eab308 90deg 180deg,
+                #3b82f6 180deg 270deg,
+                #ef4444 270deg 360deg
+            );
+        }
+
+        /* ターン強調リング */
+        .active-player-card {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.18);
+        }
+    </style>
+    <style>
+        /* Tiiny Hostの無料プランバナーを非表示にする設定 */
+        div[style*="z-index: 2147483647"],
+        a[href*="tiiny.host"] {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4 text-stone-800">
+
+    <!-- ヘッダー -->
+    <header class="w-full max-w-2xl flex items-center justify-between bg-white/85 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-sm border border-stone-200/80 mb-2">
+        <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white font-extrabold shadow-sm">
+                🎲
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-stone-800 leading-none">ルドー (LUDO)</h1>
+                <p class="text-[11px] text-stone-500 font-medium mt-0.5">クラシック・ボードコレクション</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="sound-toggle-btn" class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition text-sm font-bold" title="効果音切替">
+                🔊
+            </button>
+            <button id="rules-btn" class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs sm:text-sm font-bold transition">
+                遊び方
+            </button>
+            <button id="host-end-game-btn" class="hidden px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                対局終了
+            </button>
+            <button id="open-setup-btn" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                設定 / 新規
+            </button>
+        </div>
+    </header>
+
+    <!-- メインプレイエリア -->
+    <main class="w-full max-w-2xl flex-1 flex flex-col items-center justify-center gap-3 my-auto">
+
+        <!-- 上段プレイヤーパネル (緑:左上 / 黄:右上) -->
+        <div class="w-full grid grid-cols-2 gap-2.5">
+            <!-- Player 1: 緑 (左上) -->
+            <div id="card-p1" class="player-card bg-white/90 rounded-2xl p-2.5 border-2 border-transparent transition-all flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-4 h-4 rounded-full bg-p1 border-2 border-white shadow-sm shrink-0"></span>
+                    <div class="truncate">
+                        <div class="text-xs sm:text-sm font-extrabold text-stone-800 truncate" id="name-p1">グリーン</div>
+                        <div class="text-[10px] font-bold text-stone-400" id="badge-p1">CPU</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1" id="goals-p1">
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                </div>
+            </div>
+
+            <!-- Player 2: 黄 (右上) -->
+            <div id="card-p2" class="player-card bg-white/90 rounded-2xl p-2.5 border-2 border-transparent transition-all flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-4 h-4 rounded-full bg-p2 border-2 border-white shadow-sm shrink-0"></span>
+                    <div class="truncate">
+                        <div class="text-xs sm:text-sm font-extrabold text-stone-800 truncate" id="name-p2">イエロー</div>
+                        <div class="text-[10px] font-bold text-stone-400" id="badge-p2">CPU</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1" id="goals-p2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ルドー盤面（木製フレーム） -->
+        <div class="wood-board p-2.5 sm:p-3.5 rounded-3xl w-full max-w-[460px] aspect-square flex items-center justify-center relative">
+            <div class="board-inner w-full h-full rounded-2xl overflow-hidden relative" id="board-container">
+                <!-- 15x15 マス目グリッド -->
+                <div id="ludo-grid" class="ludo-grid"></div>
+                <!-- コマ配置用オーバーレイ層 -->
+                <div id="pieces-layer" class="absolute inset-0 pointer-events-none"></div>
+            </div>
+        </div>
+
+        <!-- 下段プレイヤーパネル (赤:左下 / 青:右下) -->
+        <div class="w-full grid grid-cols-2 gap-2.5">
+            <!-- Player 0: 赤 (左下) -->
+            <div id="card-p0" class="player-card bg-white/90 rounded-2xl p-2.5 border-2 border-transparent transition-all flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-4 h-4 rounded-full bg-p0 border-2 border-white shadow-sm shrink-0"></span>
+                    <div class="truncate">
+                        <div class="text-xs sm:text-sm font-extrabold text-stone-800 truncate" id="name-p0">レッド (あなた)</div>
+                        <div class="text-[10px] font-bold text-stone-400" id="badge-p0">人間</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1" id="goals-p0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                </div>
+            </div>
+
+            <!-- Player 3: 青 (右下) -->
+            <div id="card-p3" class="player-card bg-white/90 rounded-2xl p-2.5 border-2 border-transparent transition-all flex items-center justify-between">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-4 h-4 rounded-full bg-p3 border-2 border-white shadow-sm shrink-0"></span>
+                    <div class="truncate">
+                        <div class="text-xs sm:text-sm font-extrabold text-stone-800 truncate" id="name-p3">ブルー</div>
+                        <div class="text-[10px] font-bold text-stone-400" id="badge-p3">CPU</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1" id="goals-p3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                    <span class="w-2.5 h-2.5 rounded-full bg-stone-200"></span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- フッター（操作パネル・サイコロ・実況メッセージ） -->
+    <footer class="w-full max-w-2xl bg-white/90 backdrop-blur-md rounded-2xl p-3 shadow-md border border-stone-200/80 mt-2 flex items-center justify-between gap-3">
+        <!-- メッセージ表示 -->
+        <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-1">
+                <span id="turn-indicator-dot" class="w-3 h-3 rounded-full bg-p0 inline-block"></span>
+                <span id="turn-player-label" class="text-xs font-extrabold text-stone-500 uppercase tracking-wider">レッドのターン</span>
+            </div>
+            <p id="status-message" class="text-sm sm:text-base font-bold text-stone-800 truncate">
+                サイコロを振ってください！
+            </p>
+        </div>
+
+        <!-- サイコロ＆振るボタン -->
+        <div class="flex items-center gap-3 shrink-0">
+            <div id="dice-visual" class="dice-box" aria-label="サイコロ">
+                <div class="pip" id="pip-0"></div>
+                <div class="pip" id="pip-1"></div>
+                <div class="pip" id="pip-2"></div>
+                <div class="pip" id="pip-3"></div>
+                <div class="pip" id="pip-4"></div>
+                <div class="pip" id="pip-5"></div>
+                <div class="pip" id="pip-6"></div>
+                <div class="pip" id="pip-7"></div>
+                <div class="pip" id="pip-8"></div>
+            </div>
+
+            <button id="roll-btn" class="px-5 py-4 rounded-2xl bg-gradient-to-b from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-white font-extrabold text-sm sm:text-base shadow-lg shadow-orange-500/30 transition">
+                振る！
+            </button>
+        </div>
+    </footer>
+
+    <!-- トースト通知（alert代替） -->
+    <div id="toast-box" class="fixed top-16 left-1/2 -translate-x-1/2 bg-stone-800/95 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+        メッセージ
+    </div>
+
+    <!-- 対局設定モーダル -->
+    <div id="setup-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
+        <div class="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-7 shadow-2xl border border-stone-100 max-h-[92vh] overflow-y-auto">
+            <div class="text-center mb-5">
+                <span class="inline-block text-3xl mb-1">🎲</span>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-stone-800">ルドー 対局設定</h2>
+                <p class="text-xs sm:text-sm text-stone-500 mt-1">各プレイヤーの操作と初期ルールを選択してください</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+                <!-- 左カラム：プレイヤー設定 -->
+                <div class="space-y-2.5 flex flex-col justify-between bg-stone-50/80 p-3.5 rounded-2xl border border-stone-200/80">
+                    <div class="text-xs font-extrabold text-stone-600 mb-0.5">👥 参加プレイヤー設定</div>
+                    <!-- 赤 -->
+                    <div class="flex items-center justify-between p-2.5 rounded-2xl bg-red-50 border border-red-200">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-p0 border-2 border-white shadow"></span>
+                            <span class="font-bold text-sm text-stone-800">レッド (左下)</span>
+                        </div>
+                        <select id="select-p0" class="bg-white border border-red-300 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="human" selected>人間</option>
+                            <option value="cpu">CPU</option>
+                            <option value="none">不参加</option>
+                        </select>
+                    </div>
+
+                    <!-- 緑 -->
+                    <div class="flex items-center justify-between p-2.5 rounded-2xl bg-green-50 border border-green-200">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-p1 border-2 border-white shadow"></span>
+                            <span class="font-bold text-sm text-stone-800">グリーン (左上)</span>
+                        </div>
+                        <select id="select-p1" class="bg-white border border-green-300 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="human">人間</option>
+                            <option value="cpu" selected>CPU</option>
+                            <option value="none">不参加</option>
+                        </select>
+                    </div>
+
+                    <!-- 黄 -->
+                    <div class="flex items-center justify-between p-2.5 rounded-2xl bg-yellow-50 border border-yellow-200">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-p2 border-2 border-white shadow"></span>
+                            <span class="font-bold text-sm text-stone-800">イエロー (右上)</span>
+                        </div>
+                        <select id="select-p2" class="bg-white border border-yellow-300 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="human">人間</option>
+                            <option value="cpu" selected>CPU</option>
+                            <option value="none">不参加</option>
+                        </select>
+                    </div>
+
+                    <!-- 青 -->
+                    <div class="flex items-center justify-between p-2.5 rounded-2xl bg-blue-50 border border-blue-200">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-p3 border-2 border-white shadow"></span>
+                            <span class="font-bold text-sm text-stone-800">ブルー (右下)</span>
+                        </div>
+                        <select id="select-p3" class="bg-white border border-blue-300 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="human">人間</option>
+                            <option value="cpu" selected>CPU</option>
+                            <option value="none">不参加</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 右カラム：ルール＆通信対戦設定 -->
+                <div class="space-y-3 flex flex-col justify-between">
+                    <!-- 最初の1体の出撃ルール設定 -->
+                    <div class="p-3 rounded-2xl bg-stone-100 border border-stone-200">
+                        <label for="select-spawn-rule" class="block text-xs font-extrabold text-stone-700 mb-1.5">
+                            🎲 最初の1体目のルール
+                        </label>
+                        <select id="select-spawn-rule" class="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="three_rolls" selected>場に出るまで最大3回振れる（標準）</option>
+                            <option value="auto_first">最初から1体を自動で場に出す（スピード）</option>
+                            <option value="normal">通常通り6が出るまで1回ずつ振る</option>
+                        </select>
+                    </div>
+
+                    <!-- 勝利条件の設定 -->
+                    <div class="p-3 rounded-2xl bg-stone-100 border border-stone-200">
+                        <label for="select-win-rule" class="block text-xs font-extrabold text-stone-700 mb-1.5">
+                            🏆 勝利条件（ゴール数）
+                        </label>
+                        <select id="select-win-rule" class="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-bold text-stone-700 focus:outline-none">
+                            <option value="all" selected>4体すべてゴールで勝利（標準）</option>
+                            <option value="one">1体でもゴールしたら勝利（スピード）</option>
+                        </select>
+                    </div>
+
+                    <!-- 通信対戦（PeerJS）設定 -->
+                    <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 flex-1 flex flex-col justify-center">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-amber-900">🌐 通信対戦</span>
+                            <span id="peer-status-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-600">オフライン</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <label for="peer-player-name" class="text-[11px] font-bold text-stone-600 shrink-0">名前:</label>
+                            <input type="text" id="peer-player-name" maxlength="10" placeholder="プレイヤー名 (例: たろう)" class="flex-1 bg-white border border-amber-300 rounded-xl px-2.5 py-1 text-xs font-bold text-stone-800 focus:outline-none">
+                            <button type="button" id="peer-update-name-btn" class="hidden px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-extrabold shrink-0 transition">変更</button>
+                        </div>
+                        <div class="grid grid-cols-1 gap-2">
+                            <button type="button" id="peer-host-btn" class="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-xs transition">
+                                接続IDを発行 (ホスト)
+                            </button>
+                            <button type="button" id="peer-disconnect-btn" class="hidden py-2 px-2.5 rounded-xl bg-stone-500 hover:bg-stone-600 text-white text-xs font-extrabold shadow-xs transition">
+                                通信を切断
+                            </button>
+                        </div>
+                        <div id="peer-host-panel" class="hidden bg-white p-2.5 rounded-xl border border-amber-300 space-y-1.5">
+                            <div class="text-[11px] font-bold text-stone-600">あなたの接続ID（相手に伝えてください）：</div>
+                            <div class="flex items-center gap-1.5">
+                                <input type="text" id="peer-my-id" readonly value="発行中..." class="flex-1 bg-stone-100 border border-stone-300 rounded-lg px-2.5 py-1.5 text-sm font-mono font-extrabold tracking-widest text-center text-stone-800 select-all">
+                                <button type="button" id="peer-copy-id-btn" class="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold">コピー</button>
+                            </div>
+                            <div id="peer-guests-info" class="text-[11px] font-bold text-emerald-700">参加待機中...（空席はCPUまたはローカル操作）</div>
+                            <div id="peer-member-list" class="text-[11px] text-stone-700 space-y-1 pt-1 border-t border-stone-200"></div>
+                        </div>
+                        <div id="peer-join-panel" class="flex items-center gap-1.5">
+                            <input type="text" id="peer-target-id" maxlength="8" placeholder="接続ID (例: A7K9)" class="flex-1 bg-white border border-amber-300 rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold uppercase text-stone-800 focus:outline-none">
+                            <button type="button" id="peer-join-btn" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition shrink-0">
+                                接続する
+                            </button>
+                        </div>
+                        <div id="peer-guest-wait-msg" class="hidden text-center text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl py-2 px-2">
+                            ホストに接続しました！ホストが「ゲーム開始！」を押すのをお待ちください…
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 max-w-md mx-auto">
+                <button id="close-setup-btn" class="hidden flex-1 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm transition">
+                    戻る
+                </button>
+                <button id="start-game-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-extrabold text-sm shadow-lg shadow-orange-500/30 transition">
+                    ゲーム開始！
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ルール説明モーダル -->
+    <div id="rules-modal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-100 max-h-[85vh] overflow-y-auto">
+            <h2 class="text-lg font-extrabold text-stone-800 mb-3 flex items-center gap-2">
+                <span>📖</span> ルドーの遊び方（アソビ大全ルール）
+            </h2>
+            <ul class="space-y-2.5 text-xs sm:text-sm text-stone-600 leading-relaxed">
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">1.</span>
+                    <span>自分の色のコマを盤面1周させて中央のゴールに入れます（設定で<strong>「4体すべてゴール」</strong>か<strong>「1体ゴールで勝利」</strong>を選べます）。</span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">2.</span>
+                    <span><strong>「6」</strong>が出ると、スタート基地からコマを1つ場に出すことができます。（設定で「最初から1体自動出撃」や「場にコマがない間は最大3回振れる」に変更可能）</span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">3.</span>
+                    <span><strong>「6」</strong>が出たときは、コマを動かした後に<strong>もう1回サイコロを振る</strong>ことができます！（3回連続で6が出るとペナルティで手番終了）</span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">4.</span>
+                    <span>相手のコマと同じマスに止まると、相手のコマをスタート基地へ追い返します！（ボーナスロールはなし）</span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">5.</span>
+                    <span><strong>★マーク</strong>のマスで止まると狙われにくくなりますが、どのマスでも相手のコマに重なられると基地へ戻されます。また、<strong>自分のコマ同士が同じマスに重なる移動</strong>はできません。</span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-bold text-amber-600">6.</span>
+                    <span>ゴールに入るには、サイコロの目が<strong>ぴったり</strong>合う必要があります。</span>
+                </li>
+            </ul>
+            <button id="close-rules-btn" class="mt-5 w-full py-2.5 rounded-2xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-sm transition">
+                とじる
+            </button>
+        </div>
+    </div>
+
+    <!-- 勝利リザルトモーダル -->
+    <div id="win-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl border border-amber-200">
+            <div class="text-5xl mb-2">🏆</div>
+            <h2 class="text-2xl font-extrabold text-stone-800 mb-1" id="winner-title">レッドの勝利！</h2>
+            <p class="text-xs sm:text-sm text-stone-500 mb-6" id="winner-desc">4つすべてのコマがゴールに到達しました！</p>
+            <button id="play-again-btn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 text-white font-extrabold text-sm shadow-lg transition">
+                もう一度あそぶ
+            </button>
+        </div>
+    </div>
+
+    <!-- ホスト専用：対局終了確認モーダル -->
+    <div id="host-end-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-xs w-full p-6 text-center shadow-2xl border border-rose-200">
+            <div class="text-4xl mb-2">🛑</div>
+            <h2 class="text-lg font-extrabold text-stone-800 mb-1">対局を終了しますか？</h2>
+            <p class="text-xs text-stone-500 mb-5">現在の対局を終了して設定画面へ戻ります。</p>
+            <div class="flex gap-2.5">
+                <button type="button" id="cancel-host-end-btn" class="flex-1 py-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs sm:text-sm transition">
+                    キャンセル
+                </button>
+                <button type="button" id="confirm-host-end-btn" class="flex-1 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm shadow-md transition">
+                    終了する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * サウンドエフェクトエンジン (Web Audio API)
+         * 外部音源URLを使わず心地よい効果音を生成
+         */
+        class SoundFX {
+            constructor() {
+                this.enabled = true;
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            playTone(freq, type, duration, vol = 0.12, slideTo = null) {
+                if (!this.enabled) return;
+                try {
+                    this.init();
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    if (slideTo) {
+                        osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+                    }
+                    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch (e) {}
+            }
+
+            diceRoll() {
+                this.playTone(320, 'triangle', 0.06, 0.1, 180);
+            }
+
+            diceResult(val) {
+                if (val === 6) {
+                    this.playTone(523.25, 'sine', 0.12, 0.15);
+                    setTimeout(() => this.playTone(659.25, 'sine', 0.12, 0.15), 80);
+                    setTimeout(() => this.playTone(783.99, 'sine', 0.22, 0.18), 160);
+                } else {
+                    this.playTone(440, 'sine', 0.12, 0.12);
+                }
+            }
+
+            step() {
+                this.playTone(480, 'sine', 0.07, 0.12, 620);
+            }
+
+            capture() {
+                this.playTone(580, 'sawtooth', 0.15, 0.14, 160);
+                setTimeout(() => this.playTone(220, 'square', 0.2, 0.12, 110), 120);
+            }
+
+            goal() {
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((n, i) => {
+                    setTimeout(() => this.playTone(n, 'triangle', 0.18, 0.15), i * 90);
+                });
+            }
+
+            win() {
+                const melody = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+                melody.forEach((n, i) => {
+                    setTimeout(() => this.playTone(n, 'triangle', 0.22, 0.18), i * 130);
+                });
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        // --- 盤面座標データ定義 (15x15 グリッド: [row, col] 0-indexed) ---
+        // 時計回り52マスのメイン外周トラック
+        // Index 0: 赤のスタートマス (13, 6)
+        // Index 13: 緑のスタートマス (6, 1)
+        // Index 26: 黄のスタートマス (1, 8)
+        // Index 39: 青のスタートマス (8, 13)
+        const MAIN_TRACK = [
+            // 赤スタートから上へ (0..4)
+            [13, 6], [12, 6], [11, 6], [10, 6], [9, 6],
+            // 左へ (5..10)
+            [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0],
+            // 上端折り返し (11..12)
+            [7, 0], [6, 0],
+            // 緑スタートから右へ (13..17)
+            [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
+            // 上へ (18..23)
+            [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6],
+            // 右端折り返し (24..25)
+            [0, 7], [0, 8],
+            // 黄スタートから下へ (26..30)
+            [1, 8], [2, 8], [3, 8], [4, 8], [5, 8],
+            // 右へ (31..36)
+            [6, 9], [6, 10], [6, 11], [6, 12], [6, 13], [6, 14],
+            // 下端折り返し (37..38)
+            [7, 14], [8, 14],
+            // 青スタートから左へ (39..43)
+            [8, 13], [8, 12], [8, 11], [8, 10], [8, 9],
+            // 下へ (44..49)
+            [9, 8], [10, 8], [11, 8], [12, 8], [13, 8], [14, 8],
+            // 左端折り返し (50..51)
+            [14, 7], [14, 6]
+        ];
+
+        // 各プレイヤーのホームストレッチ（51..55歩目）とゴール座標（56歩目）
+        const HOME_STRECHES = {
+            0: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]], // 赤
+            1: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6]],     // 緑
+            2: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7]],     // 黄
+            3: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8]]  // 青
+        };
+
+        // 各プレイヤーのスタート基地（ヤード）内の4つの待機座標
+        const YARD_POSITIONS = {
+            0: [[10.5, 1.5], [10.5, 3.5], [12.5, 1.5], [12.5, 3.5]], // 赤 (左下)
+            1: [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]],     // 緑 (左上)
+            2: [[1.5, 10.5], [1.5, 12.5], [3.5, 10.5], [3.5, 12.5]], // 黄 (右上)
+            3: [[10.5, 10.5], [10.5, 12.5], [12.5, 10.5], [12.5, 12.5]] // 青 (右下)
+        };
+
+        // 各プレイヤーの外周開始オフセット
+        const START_OFFSETS = { 0: 0, 1: 13, 2: 26, 3: 39 };
+
+        // 安全地帯（スタートマス4箇所 + 星マーク4箇所）のメインインデックス
+        const SAFE_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+
+        const PLAYER_CONFIG = [
+            { id: 0, name: 'レッド', colorClass: 'bg-p0', borderClass: 'border-red-500' },
+            { id: 1, name: 'グリーン', colorClass: 'bg-p1', borderClass: 'border-green-500' },
+            { id: 2, name: 'イエロー', colorClass: 'bg-p2', borderClass: 'border-yellow-500' },
+            { id: 3, name: 'ブルー', colorClass: 'bg-p3', borderClass: 'border-blue-500' }
+        ];
+
+        // --- ゲーム状態管理 ---
+        let gameState = {
+            players: [], // { id, type: 'human'|'cpu'|'none', pieces: [-1, -1, -1, -1] } (-1:基地, 0..50:外周歩数, 51..55:ホーム道, 56:ゴール)
+            turn: 0,
+            diceValue: 1,
+            phase: 'ROLL', // 'ROLL' | 'ANIMATING' | 'SELECT' | 'GAMEOVER'
+            consecutiveSixes: 0,
+            spawnRule: 'three_rolls', // 'three_rolls' | 'auto_first' | 'normal'
+            winRule: 'all', // 'all' | 'one'
+            spawnRollCount: 0,
+            isGameStarted: false
+        };
+
+        let cpuTimer = null;
+
+        // --- DOM要素参照 ---
+        const gridEl = document.getElementById('ludo-grid');
+        const piecesLayer = document.getElementById('pieces-layer');
+        const rollBtn = document.getElementById('roll-btn');
+        const diceVisual = document.getElementById('dice-visual');
+        const statusText = document.getElementById('status-message');
+        const turnLabel = document.getElementById('turn-player-label');
+        const turnDot = document.getElementById('turn-indicator-dot');
+
+        // --- 盤面グリッドの初期化描画 ---
+        function buildBoardGrid() {
+            gridEl.innerHTML = '';
+            for (let r = 0; r < 15; r++) {
+                for (let c = 0; c < 15; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+
+                    // 4隅の基地エリア（6x6）
+                    if (r >= 9 && c <= 5) cell.classList.add('bg-p0-light');
+                    else if (r <= 5 && c <= 5) cell.classList.add('bg-p1-light');
+                    else if (r <= 5 && c >= 9) cell.classList.add('bg-p2-light');
+                    else if (r >= 9 && c >= 9) cell.classList.add('bg-p3-light');
+
+                    // 中央ゴールエリア (6..8, 6..8)
+                    if (r >= 6 && r <= 8 && c >= 6 && c <= 8) {
+                        if (r === 7 && c === 7) {
+                            cell.classList.add('goal-center');
+                        } else if (r === 8 && c === 7) {
+                            cell.classList.add('bg-p0');
+                        } else if (r === 7 && c === 6) {
+                            cell.classList.add('bg-p1');
+                        } else if (r === 6 && c === 7) {
+                            cell.classList.add('bg-p2');
+                        } else if (r === 7 && c === 8) {
+                            cell.classList.add('bg-p3');
+                        } else {
+                            cell.classList.add('bg-stone-100');
+                        }
+                    }
+
+                    // ホームストレッチの色付け
+                    if (c === 7 && r >= 9 && r <= 13) cell.classList.add('bg-p0-light');
+                    if (r === 7 && c >= 1 && c <= 5) cell.classList.add('bg-p1-light');
+                    if (c === 7 && r >= 1 && r <= 5) cell.classList.add('bg-p2-light');
+                    if (r === 7 && c >= 9 && c <= 13) cell.classList.add('bg-p3-light');
+
+                    // 各色のスタートマスと安全地帯（★）
+                    const trackIdx = MAIN_TRACK.findIndex(([tr, tc]) => tr === r && tc === c);
+                    if (trackIdx !== -1) {
+                        if (trackIdx === 0) {
+                            cell.classList.remove('bg-white');
+                            cell.classList.add('bg-p0', 'text-white');
+                            cell.innerHTML = '<span class="text-[10px] sm:text-xs">★</span>';
+                        } else if (trackIdx === 13) {
+                            cell.classList.add('bg-p1', 'text-white');
+                            cell.innerHTML = '<span class="text-[10px] sm:text-xs">★</span>';
+                        } else if (trackIdx === 26) {
+                            cell.classList.add('bg-p2', 'text-white');
+                            cell.innerHTML = '<span class="text-[10px] sm:text-xs">★</span>';
+                        } else if (trackIdx === 39) {
+                            cell.classList.add('bg-p3', 'text-white');
+                            cell.innerHTML = '<span class="text-[10px] sm:text-xs">★</span>';
+                        } else if (SAFE_INDICES.has(trackIdx)) {
+                            cell.innerHTML = '<span class="text-stone-400 text-[10px] sm:text-xs">★</span>';
+                        }
+                    }
+
+                    gridEl.appendChild(cell);
+                }
+            }
+
+            // 基地内の白い内枠と丸い台座を描画
+            const yardFrames = [
+                { top: '60%', left: '0%', color: 'border-red-400', yard: YARD_POSITIONS[0] },
+                { top: '0%', left: '0%', color: 'border-green-400', yard: YARD_POSITIONS[1] },
+                { top: '0%', left: '60%', color: 'border-yellow-400', yard: YARD_POSITIONS[2] },
+                { top: '60%', left: '60%', color: 'border-blue-400', yard: YARD_POSITIONS[3] }
+            ];
+
+            yardFrames.forEach(yf => {
+                const box = document.createElement('div');
+                box.className = `absolute w-[40%] h-[40%] p-2.5 sm:p-3.5 pointer-events-none`;
+                box.style.top = yf.top;
+                box.style.left = yf.left;
+                box.innerHTML = `<div class="w-full h-full bg-white/95 rounded-2xl border-2 ${yf.color} shadow-inner"></div>`;
+                gridEl.appendChild(box);
+            });
+        }
+
+        // --- 歩数からボード上の(row, col)座標を取得 ---
+        function getPieceGridCoord(playerId, pieceIndex, step) {
+            if (step === -1) {
+                return YARD_POSITIONS[playerId][pieceIndex];
+            }
+            if (step >= 0 && step <= 50) {
+                const globalIdx = (START_OFFSETS[playerId] + step) % 52;
+                return MAIN_TRACK[globalIdx];
+            }
+            // 51..56: ホームストレッチ〜ゴール
+            const homeIdx = step - 51;
+            return HOME_STRECHES[playerId][homeIdx];
+        }
+
+        // --- サイコロの目の描画更新 ---
+        const DICE_PATTERNS = {
+            1: [4],
+            2: [2, 6],
+            3: [2, 4, 6],
+            4: [0, 2, 6, 8],
+            5: [0, 2, 4, 6, 8],
+            6: [0, 2, 3, 5, 6, 8]
+        };
+
+        function updateDiceUI(value, isRolling = false) {
+            if (isRolling) {
+                diceVisual.classList.add('dice-rolling');
+            } else {
+                diceVisual.classList.remove('dice-rolling');
+            }
+
+            const activePips = DICE_PATTERNS[value] || [4];
+            for (let i = 0; i < 9; i++) {
+                const pip = document.getElementById(`pip-${i}`);
+                pip.classList.toggle('active', activePips.includes(i));
+                pip.classList.toggle('red-pip', value === 1 || value === 6);
+            }
+        }
+
+        // --- トースト通知 ---
+        function showToast(msg) {
+            const toast = document.getElementById('toast-box');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        // --- 全コマの再描画（重なり自動オフセット対応） ---
+        function renderPieces(movableList = []) {
+            piecesLayer.innerHTML = '';
+
+            // 座標ごとにどのコマがいるかグループ化（複数重なった時に少しずらして見やすくする）
+            const coordMap = new Map();
+
+            gameState.players.forEach(p => {
+                if (p.type === 'none') return;
+                p.pieces.forEach((step, idx) => {
+                    const [r, c] = getPieceGridCoord(p.id, idx, step);
+                    const key = `${r.toFixed(1)},${c.toFixed(1)}`;
+                    if (!coordMap.has(key)) coordMap.set(key, []);
+                    coordMap.get(key).push({ playerId: p.id, pieceIndex: idx, step, r, c });
+                });
+            });
+
+            coordMap.forEach(group => {
+                group.forEach((item, groupIdx) => {
+                    const el = document.createElement('div');
+                    const cfg = PLAYER_CONFIG[item.playerId];
+                    const isMovable = movableList.some(
+                        m => m.playerId === item.playerId && m.pieceIndex === item.pieceIndex
+                    );
+
+                    el.className = `piece ${cfg.colorClass} ${isMovable ? 'movable' : ''}`;
+
+                    // グリッド1マスの中心座標(%)
+                    let topPct = ((item.r + 0.5) / 15) * 100;
+                    let leftPct = ((item.c + 0.5) / 15) * 100;
+
+                    // 同じマスに複数コマがある場合は少しずらして縮小
+                    if (group.length > 1 && item.step !== -1) {
+                        const angle = (groupIdx / group.length) * Math.PI * 2;
+                        const offset = 1.1; // %
+                        topPct += Math.sin(angle) * offset;
+                        leftPct += Math.cos(angle) * offset;
+                        el.style.width = '64%';
+                        el.style.height = '64%';
+                    }
+
+                    // 1マスの幅(100/15 = 6.666%)に対してコマサイズを調整
+                    el.style.width = group.length > 1 && item.step !== -1 ? '4.4%' : '5.2%';
+                    el.style.height = group.length > 1 && item.step !== -1 ? '4.4%' : '5.2%';
+                    el.style.top = `${topPct}%`;
+                    el.style.left = `${leftPct}%`;
+                    el.style.transform = 'translate(-50%, -50%)';
+
+                    if (isMovable) {
+                        el.addEventListener('click', () => handlePieceSelect(item.playerId, item.pieceIndex));
+                    }
+
+                    piecesLayer.appendChild(el);
+                });
+            });
+        }
+
+        // --- UI全般の更新 ---
+        function updateUI() {
+            const currP = gameState.players[gameState.turn];
+            if (!currP) return;
+
+            const cfg = PLAYER_CONFIG[currP.id];
+            turnLabel.textContent = `${cfg.name}のターン`;
+            turnDot.className = `w-3 h-3 rounded-full ${cfg.colorClass} inline-block`;
+
+            // プレイヤーカードのアクティブ表示＆ゴール数更新
+            gameState.players.forEach(p => {
+                const card = document.getElementById(`card-p${p.id}`);
+                const pCfg = PLAYER_CONFIG[p.id];
+                if (p.type === 'none') {
+                    card.classList.add('opacity-40');
+                    card.classList.remove('active-player-card', pCfg.borderClass);
+                    return;
+                }
+                card.classList.remove('opacity-40');
+                if (p.id === gameState.turn && gameState.phase !== 'GAMEOVER') {
+                    card.classList.add('active-player-card', pCfg.borderClass);
+                } else {
+                    card.classList.remove('active-player-card', pCfg.borderClass);
+                }
+
+                // ゴール済みドット
+                const goalsEl = document.getElementById(`goals-p${p.id}`);
+                const goalCount = p.pieces.filter(s => s === 56).length;
+                Array.from(goalsEl.children).forEach((dot, idx) => {
+                    dot.className = idx < goalCount
+                        ? `w-2.5 h-2.5 rounded-full ${pCfg.colorClass} shadow-xs`
+                        : 'w-2.5 h-2.5 rounded-full bg-stone-200';
+                });
+            });
+
+            // 振るボタンの有効/無効制御
+            const isOnlineAllowed = !netState.active || currP.id === netState.myPlayerId;
+            const canRoll = gameState.phase === 'ROLL' && currP.type === 'human' && isOnlineAllowed;
+            rollBtn.disabled = !canRoll;
+
+            // ホスト専用「対局終了」ボタンの表示制御（通信対戦中はホストのみ、ローカル対戦時も表示）
+            const hostEndBtn = document.getElementById('host-end-game-btn');
+            if (hostEndBtn) {
+                const canHostEnd = gameState.isGameStarted && (!netState.active || netState.isHost);
+                hostEndBtn.classList.toggle('hidden', !canHostEnd);
+            }
+        }
+
+        // --- 指定した目(diceVal)で動かせるコマの一覧を取得 ---
+        function getMovablePieces(playerId, diceVal) {
+            const player = gameState.players[playerId];
+            const movable = [];
+
+            // 移動先(targetStep)に自分の別のコマが既に配置されているかチェックするヘルパー
+            const isOccupiedByOwnPiece = (movingIdx, targetStep) => {
+                // ゴール(56)は複数体入れるため重なり制限なし
+                if (targetStep === 56) return false;
+                return player.pieces.some((otherStep, otherIdx) => {
+                    if (otherIdx === movingIdx) return false;
+                    return otherStep === targetStep;
+                });
+            };
+
+            player.pieces.forEach((step, idx) => {
+                if (step === -1) {
+                    // 基地にいるコマは「6」が出た時、かつ自分のスタートマス(0)に自分のコマがない場合のみ出撃可能
+                    if (diceVal === 6 && !isOccupiedByOwnPiece(idx, 0)) {
+                        movable.push({ playerId, pieceIndex: idx, fromStep: -1, toStep: 0 });
+                    }
+                } else if (step >= 0 && step < 56) {
+                    const targetStep = step + diceVal;
+                    // ゴール(56)をオーバーせず、かつ移動先に自分の別のコマがいない場合のみ移動可能
+                    if (targetStep <= 56 && !isOccupiedByOwnPiece(idx, targetStep)) {
+                        movable.push({ playerId, pieceIndex: idx, fromStep: step, toStep: targetStep });
+                    }
+                }
+            });
+
+            return movable;
+        }
+
+        // --- サイコロを振る処理 ---
+        function rollDice() {
+            if (gameState.phase !== 'ROLL') return;
+            const currP = gameState.players[gameState.turn];
+
+            // 通信対戦時：自分の担当カラー以外の操作を防止（ゲストからのリモート実行は許可）
+            if (netState.active && !netState.isHost && currP.id !== netState.myPlayerId) {
+                return;
+            }
+            if (netState.active && !netState.isHost && currP.id === netState.myPlayerId) {
+                sendToHost({ type: 'REQ_ROLL', playerId: netState.myPlayerId });
+                return;
+            }
+
+            // 場に動けるコマがない状態でのロール回数をカウント
+            const hasActivePieceOnBoard = currP.pieces.some(s => s >= 0 && s < 56);
+            if (!hasActivePieceOnBoard) {
+                gameState.spawnRollCount++;
+            } else {
+                gameState.spawnRollCount = 0;
+            }
+
+            gameState.phase = 'ANIMATING';
+            updateUI();
+            broadcastState();
+            sfx.diceRoll();
+
+            let ticks = 0;
+            const maxTicks = 10;
+            const animInterval = setInterval(() => {
+                const randFace = Math.floor(Math.random() * 6) + 1;
+                updateDiceUI(randFace, true);
+                if (ticks % 2 === 0) sfx.diceRoll();
+                ticks++;
+
+                if (ticks >= maxTicks) {
+                    clearInterval(animInterval);
+                    finalizeRoll();
+                }
+            }, 55);
+        }
+
+        // --- サイコロ出目確定後のロジック ---
+        function finalizeRoll() {
+            const val = Math.floor(Math.random() * 6) + 1;
+            gameState.diceValue = val;
+            updateDiceUI(val, false);
+            sfx.diceResult(val);
+
+            const currP = gameState.players[gameState.turn];
+
+            // 3回連続で6が出た場合のペナルティ判定
+            if (val === 6) {
+                gameState.consecutiveSixes++;
+                if (gameState.consecutiveSixes >= 3) {
+                    statusText.textContent = '6が3回連続！ペナルティで手番終了…';
+                    showToast('6が3連続出たためターン終了！');
+                    broadcastState();
+                    setTimeout(() => nextTurn(), 1300);
+                    return;
+                }
+            } else {
+                gameState.consecutiveSixes = 0;
+            }
+
+            const movable = getMovablePieces(currP.id, val);
+
+            if (movable.length === 0) {
+                // 場に動かせるコマが1つもない（すべて基地かゴール済み）場合の「最大3回振り」判定
+                const hasActivePieceOnBoard = currP.pieces.some(s => s >= 0 && s < 56);
+                if (gameState.spawnRule === 'three_rolls' && !hasActivePieceOnBoard && gameState.spawnRollCount < 3) {
+                    const remaining = 3 - gameState.spawnRollCount;
+                    statusText.textContent = `「${val}」が出ました！6が出るまであと${remaining}回振れます`;
+                    broadcastState();
+                    setTimeout(() => {
+                        gameState.phase = 'ROLL';
+                        updateUI();
+                        broadcastState();
+                        triggerCpuIfNeeded();
+                    }, 850);
+                    return;
+                }
+
+                statusText.textContent = `「${val}」が出ましたが動かせるコマがありません`;
+                broadcastState();
+                setTimeout(() => {
+                    if (val === 6) {
+                        // 動かせなくても6ならもう1回振れるルール
+                        gameState.phase = 'ROLL';
+                        statusText.textContent = '6が出たのでもう1回サイコロを振れます！';
+                        updateUI();
+                        broadcastState();
+                        triggerCpuIfNeeded();
+                    } else {
+                        nextTurn();
+                    }
+                }, 1000);
+                return;
+            }
+
+            // コマが出撃できた等で動ける場合は連続チャレンジ回数をリセット
+            gameState.spawnRollCount = 0;
+
+            // 動かせるコマがある場合
+            if (currP.type === 'cpu') {
+                statusText.textContent = `CPUが「${val}」を出しました…`;
+                broadcastState();
+                const chosen = chooseCpuMove(currP.id, movable);
+                setTimeout(() => {
+                    executeMove(chosen.playerId, chosen.pieceIndex, chosen.toStep);
+                }, 550);
+            } else {
+                // 動かせる選択肢が実質1パターンのみ（例：基地のコマ同士など同じ位置のコマしかない場合）は自動移動してテンポ向上
+                const uniqueSteps = new Set(movable.map(m => m.fromStep));
+                if (uniqueSteps.size === 1) {
+                    statusText.textContent = `「${val}」が出ました！自動で移動します`;
+                    broadcastState();
+                    setTimeout(() => {
+                        executeMove(movable[0].playerId, movable[0].pieceIndex, movable[0].toStep);
+                    }, 420);
+                } else {
+                    gameState.phase = 'SELECT';
+                    statusText.textContent = `「${val}」が出ました！動かすコマを選んでください`;
+                    if (!netState.active || currP.id === netState.myPlayerId) {
+                        renderPieces(movable);
+                    } else {
+                        renderPieces([]);
+                    }
+                    updateUI();
+                    broadcastState(movable);
+                }
+            }
+        }
+
+        // --- 人間プレイヤーがコマをクリックした時 ---
+        function handlePieceSelect(playerId, pieceIndex) {
+            if (gameState.phase !== 'SELECT') return;
+            if (netState.active && playerId !== netState.myPlayerId) return;
+            if (netState.active && !netState.isHost) {
+                sendToHost({ type: 'REQ_SELECT', playerId, pieceIndex });
+                return;
+            }
+            const movable = getMovablePieces(playerId, gameState.diceValue);
+            const target = movable.find(m => m.pieceIndex === pieceIndex);
+            if (!target) return;
+
+            executeMove(playerId, pieceIndex, target.toStep);
+        }
+
+        // --- コマの1マスずつのステップ移動アニメーションと判定 ---
+        function executeMove(playerId, pieceIndex, targetStep) {
+            gameState.phase = 'ANIMATING';
+            renderPieces([]); // ハイライト解除
+            updateUI();
+            broadcastState();
+
+            const player = gameState.players[playerId];
+            const startStep = player.pieces[pieceIndex];
+
+            // 基地(-1)からスタート(0)への出撃
+            if (startStep === -1 && targetStep === 0) {
+                player.pieces[pieceIndex] = 0;
+                sfx.step();
+                renderPieces();
+                statusText.textContent = `${PLAYER_CONFIG[playerId].name}のコマが出撃しました！`;
+                broadcastState();
+                setTimeout(() => afterMoveCheck(playerId, pieceIndex, 0), 450);
+                return;
+            }
+
+            // 1マスずつアニメーション移動
+            let currentStep = startStep;
+            const stepInterval = setInterval(() => {
+                currentStep++;
+                player.pieces[pieceIndex] = currentStep;
+                sfx.step();
+                renderPieces();
+                broadcastState();
+
+                if (currentStep >= targetStep) {
+                    clearInterval(stepInterval);
+                    setTimeout(() => afterMoveCheck(playerId, pieceIndex, targetStep), 250);
+                }
+            }, 160);
+        }
+
+        // --- 移動完了後の追い返し・ゴール・勝利・追加ターン判定 ---
+        function afterMoveCheck(playerId, pieceIndex, landedStep) {
+            const player = gameState.players[playerId];
+            let earnedBonusRoll = false;
+
+            // 1. ゴール到達チェック
+            if (landedStep === 56) {
+                sfx.goal();
+                earnedBonusRoll = true;
+                showToast(`${PLAYER_CONFIG[playerId].name}のコマがゴール！ボーナスロール！`);
+
+                // 勝利判定（1体ゴールで終了 または 4体すべてゴールで終了）
+                const isWinner = gameState.winRule === 'one'
+                    ? player.pieces.some(s => s === 56)
+                    : player.pieces.every(s => s === 56);
+
+                if (isWinner) {
+                    gameState.phase = 'GAMEOVER';
+                    updateUI();
+                    sfx.win();
+                    document.getElementById('winner-title').textContent = `${PLAYER_CONFIG[playerId].name}の勝利！`;
+                    document.getElementById('winner-desc').textContent = gameState.winRule === 'one'
+                        ? '1つ目のコマが最初にゴールに到達しました！'
+                        : '4つすべてのコマがゴールに到達しました！';
+                    document.getElementById('win-modal').classList.remove('hidden');
+                    statusText.textContent = `🎉 ${PLAYER_CONFIG[playerId].name}の優勝です！`;
+                    broadcastState();
+                    return;
+                }
+            }
+            // 2. 外周トラック(0..50)上での相手コマ追い返し（キャプチャ）チェック
+            else if (landedStep >= 0 && landedStep <= 50) {
+                const globalIdx = (START_OFFSETS[playerId] + landedStep) % 52;
+
+                // 同じマスに元いた相手のコマをすべてスタート基地へ戻し、誰を倒したか記録する
+                const capturedNames = new Set();
+                gameState.players.forEach(otherP => {
+                    if (otherP.id === playerId || otherP.type === 'none') return;
+                    otherP.pieces.forEach((otherStep, oIdx) => {
+                        if (otherStep >= 0 && otherStep <= 50) {
+                            const otherGlobalIdx = (START_OFFSETS[otherP.id] + otherStep) % 52;
+                            if (otherGlobalIdx === globalIdx) {
+                                otherP.pieces[oIdx] = -1; // 基地へ強制送還
+                                capturedNames.add(PLAYER_CONFIG[otherP.id].name);
+                            }
+                        }
+                    });
+                });
+
+                if (capturedNames.size > 0) {
+                    sfx.capture();
+                    renderPieces();
+                    const attackerName = PLAYER_CONFIG[playerId].name;
+                    const victimsText = Array.from(capturedNames).join('と');
+                    const captureMsg = `💥 ${attackerName}が${victimsText}を倒して基地へ戻した！`;
+                    showToast(captureMsg);
+                    statusText.textContent = captureMsg;
+                    broadcastState();
+                }
+            }
+
+            // 3. 追加ターン判定（6を出した、またはゴールした）
+            if (gameState.diceValue === 6 || earnedBonusRoll) {
+                gameState.phase = 'ROLL';
+                updateUI();
+                statusText.textContent = player.type === 'human'
+                    ? 'ボーナス！もう1回サイコロを振れます！'
+                    : 'CPUがボーナスロールを行います…';
+                broadcastState();
+                triggerCpuIfNeeded();
+            } else {
+                const hadCapture = statusText.textContent.startsWith('💥');
+                if (hadCapture) {
+                    setTimeout(() => nextTurn(), 1100);
+                } else {
+                    nextTurn();
+                }
+            }
+        }
+
+        // --- 次のプレイヤーへ手番交代 ---
+        function nextTurn() {
+            gameState.consecutiveSixes = 0;
+            gameState.spawnRollCount = 0;
+            let next = (gameState.turn + 1) % 4;
+            while (gameState.players[next].type === 'none') {
+                next = (next + 1) % 4;
+            }
+            gameState.turn = next;
+            gameState.phase = 'ROLL';
+
+            const currP = gameState.players[next];
+            const hasActivePieceOnBoard = currP.pieces.some(s => s >= 0 && s < 56);
+            if (gameState.spawnRule === 'three_rolls' && !hasActivePieceOnBoard) {
+                statusText.textContent = currP.type === 'human'
+                    ? '6が出るまで最大3回サイコロを振れます！'
+                    : 'CPUが6を狙ってサイコロを振ります…';
+            } else {
+                statusText.textContent = currP.type === 'human'
+                    ? 'サイコロを振ってください！'
+                    : 'CPUがサイコロを振ります…';
+            }
+
+            updateUI();
+            broadcastState();
+            triggerCpuIfNeeded();
+        }
+
+        // --- CPUの思考ロジック（戦略的優先度評価） ---
+        function chooseCpuMove(playerId, movable) {
+            let bestMove = movable[0];
+            let bestScore = -999;
+
+            movable.forEach(move => {
+                let score = 0;
+                const { fromStep, toStep } = move;
+
+                // 1. ゴールできるなら最優先
+                if (toStep === 56) score += 100;
+
+                // 2. 相手コマを追い返せるなら高評価
+                if (toStep >= 0 && toStep <= 50) {
+                    const globalIdx = (START_OFFSETS[playerId] + toStep) % 52;
+                    gameState.players.forEach(otherP => {
+                        if (otherP.id === playerId || otherP.type === 'none') return;
+                        otherP.pieces.forEach(oStep => {
+                            if (oStep >= 0 && oStep <= 50) {
+                                const oGlobal = (START_OFFSETS[otherP.id] + oStep) % 52;
+                                if (oGlobal === globalIdx) score += 85;
+                            }
+                        });
+                    });
+                    // 3. 目印マス(★)への着地
+                    if (SAFE_INDICES.has(globalIdx)) score += 20;
+                }
+
+                // 4. 新しいコマを基地から場に出す
+                if (fromStep === -1 && toStep === 0) score += 50;
+
+                // 5. 安全なホームストレッチへの進入
+                if (fromStep <= 50 && toStep >= 51) score += 45;
+
+                // 6. 現在安全地帯にいるコマを動かすのは少し慎重に
+                if (fromStep >= 0 && fromStep <= 50) {
+                    const fromGlobal = (START_OFFSETS[playerId] + fromStep) % 52;
+                    if (SAFE_INDICES.has(fromGlobal)) score -= 12;
+                }
+
+                // 7. ゴールに近いコマを優先
+                score += toStep * 0.4;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMove = move;
+                }
+            });
+
+            return bestMove;
+        }
+
+        // --- CPUの自動ターン開始トリガー ---
+        function triggerCpuIfNeeded() {
+            if (netState.active && !netState.isHost) return;
+            clearTimeout(cpuTimer);
+            const currP = gameState.players[gameState.turn];
+            if (currP && currP.type === 'cpu' && gameState.phase === 'ROLL') {
+                cpuTimer = setTimeout(() => {
+                    rollDice();
+                }, 750);
+            }
+        }
+
+        // --- 新規ゲーム開始処理 ---
+        function startNewGame() {
+            if (netState.active && !netState.isHost) {
+                showToast('ホストがゲームを開始するのを待っています');
+                return;
+            }
+            clearTimeout(cpuTimer);
+            const types = [
+                document.getElementById('select-p0').value,
+                document.getElementById('select-p1').value,
+                document.getElementById('select-p2').value,
+                document.getElementById('select-p3').value
+            ];
+            // 通信対戦ゲストが割り当てられている席は強制的に human にする
+            if (netState.active && netState.isHost) {
+                types[0] = 'human';
+                document.getElementById('select-p0').value = 'human';
+                Object.values(netState.guestSeatMap).forEach(seatId => {
+                    types[seatId] = 'human';
+                    document.getElementById(`select-p${seatId}`).value = 'human';
+                });
+            }
+            const spawnRule = document.getElementById('select-spawn-rule').value;
+            const winRule = document.getElementById('select-win-rule').value;
+            gameState.spawnRule = spawnRule;
+            gameState.winRule = winRule;
+
+            // 最低2人参加が必要（もし1人以下なら自動でCPU1を追加）
+            const activeCount = types.filter(t => t !== 'none').length;
+            if (activeCount < 2) {
+                types[1] = 'cpu';
+                document.getElementById('select-p1').value = 'cpu';
+                showToast('対戦相手として緑(CPU)を追加しました');
+            }
+
+            gameState.players = types.map((type, idx) => ({
+                id: idx,
+                type: type,
+                // 「最初から1体を自動で場に出す」設定の場合は0番のコマをスタート位置(0)に配置
+                pieces: (type !== 'none' && spawnRule === 'auto_first') ? [0, -1, -1, -1] : [-1, -1, -1, -1]
+            }));
+
+            // プレイヤー名とバッジの表示更新
+            gameState.players.forEach(p => {
+                const badgeEl = document.getElementById(`badge-p${p.id}`);
+                const nameEl = document.getElementById(`name-p${p.id}`);
+                const baseName = PLAYER_CONFIG[p.id].name;
+
+                if (p.type === 'human') {
+                    if (netState.active) {
+                        const isMe = p.id === netState.myPlayerId;
+                        const customName = netState.seatNames && netState.seatNames[p.id] ? netState.seatNames[p.id] : '';
+                        if (isMe) {
+                            nameEl.textContent = customName ? `${customName} (${baseName})` : `${baseName} (あなた)`;
+                            badgeEl.textContent = 'YOU';
+                        } else {
+                            nameEl.textContent = customName ? `${customName} (${baseName})` : `${baseName} (通信相手)`;
+                            badgeEl.textContent = 'ONLINE';
+                        }
+                    } else {
+                        nameEl.textContent = `${baseName} (人間)`;
+                        badgeEl.textContent = 'PLAYER';
+                    }
+                } else if (p.type === 'cpu') {
+                    nameEl.textContent = baseName;
+                    badgeEl.textContent = 'CPU';
+                } else {
+                    nameEl.textContent = baseName;
+                    badgeEl.textContent = '不参加';
+                }
+            });
+
+            // 最初の参加プレイヤーを探す
+            let firstTurn = 0;
+            while (gameState.players[firstTurn].type === 'none') {
+                firstTurn = (firstTurn + 1) % 4;
+            }
+
+            gameState.turn = firstTurn;
+            gameState.phase = 'ROLL';
+            gameState.consecutiveSixes = 0;
+            gameState.spawnRollCount = 0;
+            gameState.isGameStarted = true;
+
+            document.getElementById('setup-modal').classList.add('hidden');
+            document.getElementById('win-modal').classList.add('hidden');
+            document.getElementById('close-setup-btn').classList.remove('hidden');
+
+            updateDiceUI(1, false);
+            renderPieces();
+            updateUI();
+
+            const firstP = gameState.players[firstTurn];
+            if (spawnRule === 'three_rolls') {
+                statusText.textContent = firstP.type === 'human'
+                    ? '6が出るまで最大3回サイコロを振れます！'
+                    : 'CPUが6を狙ってサイコロを振ります…';
+            } else {
+                statusText.textContent = firstP.type === 'human'
+                    ? 'サイコロを振ってください！'
+                    : 'CPUがサイコロを振ります…';
+            }
+
+            triggerCpuIfNeeded();
+            broadcastState([], true);
+        }
+
+        // ==========================================
+        // PeerJS 通信対戦モジュール (既存ロジック非破壊追加)
+        // ==========================================
+        const netState = {
+            active: false,
+            isHost: false,
+            peer: null,
+            connections: [], // ホスト用: ゲスト接続一覧
+            hostConn: null,  // ゲスト用: ホストへの接続
+            myPlayerId: 0,
+            guestSeatMap: {}, // clientId -> playerId (1, 2, 3)
+            seatNames: {},    // playerId -> custom player name
+            _clientId: '',
+            _joinedConfirmed: false,
+            _joinRetryTimer: null
+        };
+
+        function getOrCreateClientId() {
+            if (!netState._clientId) {
+                netState._clientId = 'c-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+            }
+            return netState._clientId;
+        }
+
+        function getMyNetPlayerName(fallback) {
+            const input = document.getElementById('peer-player-name');
+            const val = input ? input.value.trim() : '';
+            return val || fallback;
+        }
+
+        function renderHostMemberList() {
+            const listEl = document.getElementById('peer-member-list');
+            if (!listEl) return;
+            const entries = [];
+            const hostName = netState.seatNames[0] || 'ホスト';
+            entries.push(`<div>🔴 レッド: <span class="font-extrabold">${hostName}</span> (ホスト)</div>`);
+            const icons = { 1: '🟢', 2: '🟡', 3: '🔵' };
+            const uniqueSeats = Array.from(new Set(Object.values(netState.guestSeatMap))).sort((a, b) => a - b);
+            uniqueSeats.forEach(seatId => {
+                const gName = netState.seatNames[seatId] || 'ゲスト';
+                entries.push(`<div>${icons[seatId]} ${PLAYER_CONFIG[seatId].name}: <span class="font-extrabold text-emerald-700">${gName}</span> (入室済み)</div>`);
+            });
+            listEl.innerHTML = entries.join('');
+        }
+
+        function updatePeerUIStatus(label, isConnected) {
+            const badge = document.getElementById('peer-status-badge');
+            badge.textContent = label;
+            badge.className = isConnected
+                ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700'
+                : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-600';
+        }
+
+        function resetPeerConnection() {
+            if (netState._joinRetryTimer) {
+                clearInterval(netState._joinRetryTimer);
+                netState._joinRetryTimer = null;
+            }
+            if (netState.peer) {
+                try { netState.peer.destroy(); } catch (e) {}
+            }
+            if (netState._bc) {
+                try { netState._bc.close(); } catch (e) {}
+            }
+            netState.active = false;
+            netState.isHost = false;
+            netState.peer = null;
+            netState.connections = [];
+            netState.hostConn = null;
+            netState.myPlayerId = 0;
+            netState.guestSeatMap = {};
+            netState.seatNames = {};
+            netState._bc = null;
+            netState._joinedConfirmed = false;
+            netState._clientId = '';
+
+            document.getElementById('peer-host-panel').classList.add('hidden');
+            document.getElementById('peer-join-panel').classList.remove('hidden');
+            document.getElementById('peer-guest-wait-msg').classList.add('hidden');
+            document.getElementById('peer-host-btn').classList.remove('hidden');
+            document.getElementById('peer-disconnect-btn').classList.add('hidden');
+            document.getElementById('start-game-btn').classList.remove('hidden');
+            document.getElementById('peer-player-name').disabled = false;
+            document.getElementById('peer-update-name-btn').classList.add('hidden');
+            ['select-p0', 'select-p1', 'select-p2', 'select-p3', 'select-spawn-rule', 'select-win-rule'].forEach(id => {
+                document.getElementById(id).disabled = false;
+            });
+            updatePeerUIStatus('オフライン', false);
+        }
+
+        // 部屋に入ったあとでも自分のプレイヤー名を更新・同期する処理
+        function applyUpdatedPlayerName() {
+            if (!netState.active) return;
+            const fallback = netState.isHost ? 'ホスト' : 'ゲスト';
+            const newName = getMyNetPlayerName(fallback);
+            netState._myName = newName;
+            netState.seatNames[netState.myPlayerId] = newName;
+
+            if (netState.isHost) {
+                renderHostMemberList();
+                broadcastState([], false);
+            } else {
+                sendToHost({ type: 'HELLO_NAME', playerName: newName, isRename: true });
+            }
+
+            if (gameState.isGameStarted && gameState.players[netState.myPlayerId]) {
+                const baseName = PLAYER_CONFIG[netState.myPlayerId].name;
+                const nameEl = document.getElementById(`name-p${netState.myPlayerId}`);
+                if (nameEl) {
+                    nameEl.textContent = `${newName} (${baseName})`;
+                }
+            }
+            showToast(`プレイヤー名を「${newName}」に変更しました`);
+        }
+
+        function createPeerInstance(customId = undefined) {
+            const opts = {
+                debug: 0,
+                config: {
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' }
+                    ]
+                }
+            };
+            return customId ? new Peer(customId, opts) : new Peer(opts);
+        }
+
+        // ホストとして接続IDを発行
+        function initPeerHost() {
+            resetPeerConnection();
+            netState.active = true;
+            netState.isHost = true;
+            netState.myPlayerId = 0;
+            netState.seatNames[0] = getMyNetPlayerName('ホスト');
+            document.getElementById('peer-player-name').disabled = false;
+            document.getElementById('peer-update-name-btn').classList.remove('hidden');
+            renderHostMemberList();
+
+            document.getElementById('peer-host-panel').classList.remove('hidden');
+            document.getElementById('peer-join-panel').classList.add('hidden');
+            document.getElementById('peer-host-btn').classList.add('hidden');
+            document.getElementById('peer-disconnect-btn').classList.remove('hidden');
+            document.getElementById('peer-my-id').value = 'ID発行中...';
+            updatePeerUIStatus('ID発行中...', false);
+
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            const shortId = code;
+            const peerIdInternal = 'ld-' + shortId.toLowerCase();
+
+            // 同一ブラウザ別タブ間通信チャンネルも同時に待機させる
+            setupLocalChannelHost(shortId, true);
+
+            if (typeof Peer === 'undefined') {
+                document.getElementById('peer-my-id').value = shortId;
+                updatePeerUIStatus('待機中', true);
+                showToast('接続IDを発行しました！');
+                return;
+            }
+
+            try {
+                const peer = createPeerInstance(peerIdInternal);
+                netState.peer = peer;
+
+                peer.on('open', () => {
+                    document.getElementById('peer-my-id').value = shortId;
+                    updatePeerUIStatus('ホスト待機中', true);
+                    showToast('接続IDを発行しました！');
+                });
+
+                peer.on('connection', (conn) => {
+                    setupHostConnection(conn);
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('PeerJS Host Fallback:', err);
+                    document.getElementById('peer-my-id').value = shortId;
+                    updatePeerUIStatus('待機中', true);
+                });
+            } catch (e) {
+                document.getElementById('peer-my-id').value = shortId;
+                updatePeerUIStatus('待機中', true);
+            }
+        }
+
+        function assignGuestSeatByClientId(clientId, guestName) {
+            if (!clientId) return -1;
+            // 既に同じclientIdが登録済みなら同じ席を返す（重複入室を完全防止）
+            if (netState.guestSeatMap[clientId] !== undefined) {
+                const existingSeat = netState.guestSeatMap[clientId];
+                if (guestName) netState.seatNames[existingSeat] = guestName;
+                return existingSeat;
+            }
+
+            const usedSeats = new Set(Object.values(netState.guestSeatMap));
+            let assignedSeat = -1;
+            if (gameState.isGameStarted) {
+                for (let s = 1; s <= 3; s++) {
+                    if (!usedSeats.has(s) && gameState.players[s] && gameState.players[s].type === 'cpu') {
+                        assignedSeat = s;
+                        break;
+                    }
+                }
+            } else {
+                for (let s = 1; s <= 3; s++) {
+                    if (!usedSeats.has(s) && document.getElementById(`select-p${s}`).value !== 'none') {
+                        assignedSeat = s;
+                        break;
+                    }
+                }
+                if (assignedSeat === -1) {
+                    for (let s = 1; s <= 3; s++) {
+                        if (!usedSeats.has(s)) {
+                            assignedSeat = s;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (assignedSeat === -1) return -1;
+
+            netState.guestSeatMap[clientId] = assignedSeat;
+            netState.seatNames[assignedSeat] = guestName || 'ゲスト';
+            document.getElementById(`select-p${assignedSeat}`).value = 'human';
+
+            const count = new Set(Object.values(netState.guestSeatMap)).size;
+            document.getElementById('peer-guests-info').textContent =
+                count > 0 ? `参加者 ${count}名が接続中！（空席はCPUまたはローカル操作）` : '参加待機中...（空席はCPUまたはローカル操作）';
+            renderHostMemberList();
+            return assignedSeat;
+        }
+
+        function handleGuestDisconnectCleanup(clientKey) {
+            const seatId = netState.guestSeatMap[clientKey];
+            if (seatId === undefined) return;
+            const leftName = netState.seatNames[seatId] || 'ゲスト';
+            const seatColorName = PLAYER_CONFIG[seatId].name;
+
+            // 同じ席に紐づくキーをすべて削除
+            Object.keys(netState.guestSeatMap).forEach(k => {
+                if (netState.guestSeatMap[k] === seatId) {
+                    delete netState.guestSeatMap[k];
+                }
+            });
+            delete netState.seatNames[seatId];
+
+            const count = new Set(Object.values(netState.guestSeatMap)).size;
+            document.getElementById('peer-guests-info').textContent =
+                count > 0 ? `参加者 ${count}名が接続中！（空席はCPUまたはローカル操作）` : '参加待機中...（空席はCPUまたはローカル操作）';
+            renderHostMemberList();
+
+            const disconnectMsg = `⚠️ ${leftName} (${seatColorName}) が切断しました。CPUが代わりに操作します`;
+            showToast(disconnectMsg);
+
+            if (gameState.isGameStarted && gameState.players[seatId]) {
+                gameState.players[seatId].type = 'cpu';
+                const badgeEl = document.getElementById(`badge-p${seatId}`);
+                const nameEl = document.getElementById(`name-p${seatId}`);
+                if (nameEl) nameEl.textContent = `${seatColorName} (CPU交代)`;
+                if (badgeEl) badgeEl.textContent = 'CPU';
+                statusText.textContent = disconnectMsg;
+                updateUI();
+                broadcastState([], false, disconnectMsg);
+                if (gameState.turn === seatId && gameState.phase === 'ROLL') {
+                    triggerCpuIfNeeded();
+                } else if (gameState.turn === seatId && gameState.phase === 'SELECT') {
+                    const movable = getMovablePieces(seatId, gameState.diceValue);
+                    if (movable.length > 0) {
+                        const chosen = chooseCpuMove(seatId, movable);
+                        setTimeout(() => executeMove(chosen.playerId, chosen.pieceIndex, chosen.toStep), 550);
+                    } else {
+                        nextTurn();
+                    }
+                }
+            }
+        }
+
+        function setupHostConnection(conn) {
+            netState.connections.push(conn);
+            let boundClientId = null;
+
+            conn.on('data', (data) => {
+                if (!data || typeof data !== 'object') return;
+                const cid = data.clientId || conn.peer;
+                boundClientId = cid;
+
+                if (data.type === 'JOIN_REQ' || data.type === 'HELLO_NAME') {
+                    const isNewJoin = netState.guestSeatMap[cid] === undefined;
+                    const guestName = (data.playerName || '').trim() || 'ゲスト';
+                    const assignedSeat = assignGuestSeatByClientId(cid, guestName);
+
+                    if (assignedSeat === -1) {
+                        try { conn.send({ type: 'ROOM_FULL', targetClient: cid }); } catch (e) {}
+                        return;
+                    }
+
+                    try {
+                        conn.send({
+                            type: 'WELCOME',
+                            seatId: assignedSeat,
+                            seatNames: netState.seatNames,
+                            targetClient: cid
+                        });
+                    } catch (e) {}
+
+                    if (isNewJoin) {
+                        if (gameState.isGameStarted && gameState.players[assignedSeat]) {
+                            gameState.players[assignedSeat].type = 'human';
+                            const baseName = PLAYER_CONFIG[assignedSeat].name;
+                            const badgeEl = document.getElementById(`badge-p${assignedSeat}`);
+                            const nameEl = document.getElementById(`name-p${assignedSeat}`);
+                            if (nameEl) nameEl.textContent = `${guestName} (${baseName})`;
+                            if (badgeEl) badgeEl.textContent = 'ONLINE';
+                            const midJoinMsg = `🎉 「${guestName}」が${baseName}(CPU枠)に途中参加しました！`;
+                            showToast(midJoinMsg);
+                            if (gameState.turn === assignedSeat && gameState.phase === 'ROLL') {
+                                clearTimeout(cpuTimer);
+                                statusText.textContent = `${guestName}のターンです！サイコロを振ってください`;
+                            }
+                            updateUI();
+                            broadcastState([], true, midJoinMsg);
+                        } else {
+                            showToast(`🎉 「${guestName}」が${PLAYER_CONFIG[assignedSeat].name}席に入室しました！`);
+                            broadcastState([], false);
+                        }
+                    } else if (data.isRename) {
+                        if (gameState.isGameStarted && gameState.players[assignedSeat]) {
+                            const baseName = PLAYER_CONFIG[assignedSeat].name;
+                            const nameEl = document.getElementById(`name-p${assignedSeat}`);
+                            if (nameEl) nameEl.textContent = `${guestName} (${baseName})`;
+                        }
+                        showToast(`✏️ ${PLAYER_CONFIG[assignedSeat].name}が名前を「${guestName}」に変更しました`);
+                        broadcastState([], false);
+                    }
+                    return;
+                }
+
+                handleHostReceiveData(cid, data);
+            });
+
+            conn.on('close', () => {
+                netState.connections = netState.connections.filter(c => c !== conn);
+                if (boundClientId) {
+                    handleGuestDisconnectCleanup(boundClientId);
+                }
+            });
+        }
+
+        function handleHostReceiveData(clientId, data) {
+            if (!data || typeof data !== 'object') return;
+            const seatId = netState.guestSeatMap[clientId];
+            if (seatId === undefined) return;
+
+            if (data.type === 'GUEST_LEAVE') {
+                handleGuestDisconnectCleanup(clientId);
+            } else if (data.type === 'REQ_ROLL' && gameState.turn === seatId && gameState.phase === 'ROLL') {
+                rollDice();
+            } else if (data.type === 'REQ_SELECT' && gameState.turn === seatId && gameState.phase === 'SELECT') {
+                const movable = getMovablePieces(seatId, gameState.diceValue);
+                const target = movable.find(m => m.pieceIndex === data.pieceIndex);
+                if (target) {
+                    executeMove(seatId, data.pieceIndex, target.toStep);
+                }
+            }
+        }
+
+        // 同一ブラウザタブ間フォールバック（ホスト）
+        function setupLocalChannelHost(shortId, silent = false) {
+            if (!silent) {
+                document.getElementById('peer-my-id').value = shortId;
+                updatePeerUIStatus('ローカル通信待機中', true);
+                showToast('接続IDを発行しました！（同一ブラウザ内対戦対応）');
+            }
+
+            if (typeof BroadcastChannel !== 'undefined') {
+                const bc = new BroadcastChannel('ludo-room-' + shortId);
+                netState._bc = bc;
+                bc.onmessage = (ev) => {
+                    const msg = ev.data;
+                    if (!msg) return;
+                    if (msg.type === 'BC_JOIN' || msg.type === 'JOIN_REQ' || msg.type === 'HELLO_NAME') {
+                        const cid = msg.clientId;
+                        if (!cid) return;
+                        const isNewJoin = netState.guestSeatMap[cid] === undefined;
+                        const guestName = (msg.playerName || '').trim() || 'ゲスト';
+                        const assigned = assignGuestSeatByClientId(cid, guestName);
+
+                        if (assigned === -1) {
+                            bc.postMessage({ type: 'ROOM_FULL', targetClient: cid });
+                            return;
+                        }
+
+                        bc.postMessage({
+                            type: 'WELCOME',
+                            seatId: assigned,
+                            seatNames: netState.seatNames,
+                            targetClient: cid
+                        });
+
+                        if (isNewJoin) {
+                            if (gameState.isGameStarted && gameState.players[assigned]) {
+                                gameState.players[assigned].type = 'human';
+                                const baseName = PLAYER_CONFIG[assigned].name;
+                                const badgeEl = document.getElementById(`badge-p${assigned}`);
+                                const nameEl = document.getElementById(`name-p${assigned}`);
+                                if (nameEl) nameEl.textContent = `${guestName} (${baseName})`;
+                                if (badgeEl) badgeEl.textContent = 'ONLINE';
+                                const midJoinMsg = `🎉 「${guestName}」が${baseName}(CPU枠)に途中参加しました！`;
+                                showToast(midJoinMsg);
+                                if (gameState.turn === assigned && gameState.phase === 'ROLL') {
+                                    clearTimeout(cpuTimer);
+                                    statusText.textContent = `${guestName}のターンです！サイコロを振ってください`;
+                                }
+                                updateUI();
+                                broadcastState([], true, midJoinMsg);
+                            } else {
+                                showToast(`🎉 「${guestName}」が${PLAYER_CONFIG[assigned].name}席に入室しました！`);
+                            }
+                        } else if (msg.isRename) {
+                            if (gameState.isGameStarted && gameState.players[assigned]) {
+                                const baseName = PLAYER_CONFIG[assigned].name;
+                                const nameEl = document.getElementById(`name-p${assigned}`);
+                                if (nameEl) nameEl.textContent = `${guestName} (${baseName})`;
+                            }
+                            showToast(`✏️ ${PLAYER_CONFIG[assigned].name}が名前を「${guestName}」に変更しました`);
+                            broadcastState([], false);
+                        }
+                    } else if (msg.type === 'REQ_ROLL' || msg.type === 'REQ_SELECT' || msg.type === 'GUEST_LEAVE') {
+                        handleHostReceiveData(msg.clientId, msg);
+                    }
+                };
+            }
+        }
+
+        // ゲストとしてホストの接続IDへ接続
+        function joinPeerHost() {
+            const rawInput = document.getElementById('peer-target-id').value || '';
+            // 全角英数字を半角へ正規化して大文字化
+            const targetId = rawInput
+                .replace(/[Ａ-Ｚａ-ｚ０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+                .replace(/[^A-Za-z0-9]/g, '')
+                .toUpperCase();
+
+            if (!targetId) {
+                showToast('ホストの接続IDを入力してください');
+                return;
+            }
+
+            const myName = getMyNetPlayerName('ゲスト');
+            resetPeerConnection();
+            const clientId = getOrCreateClientId();
+            netState.active = true;
+            netState.isHost = false;
+            netState._myName = myName;
+            netState._joinedConfirmed = false;
+            document.getElementById('peer-player-name').disabled = false;
+            updatePeerUIStatus('接続中...', false);
+
+            // 同一ブラウザ別タブ間通信を先に試す
+            if (typeof BroadcastChannel !== 'undefined') {
+                const bc = new BroadcastChannel('ludo-room-' + targetId);
+                netState._bc = bc;
+                bc.onmessage = (ev) => {
+                    const msg = ev.data;
+                    if (!msg) return;
+                    if (msg.targetClient && msg.targetClient !== clientId) return;
+                    handleGuestReceiveData(msg);
+                };
+                bc.postMessage({ type: 'BC_JOIN', clientId, playerName: myName });
+            }
+
+            if (typeof Peer === 'undefined') {
+                setTimeout(() => {
+                    if (!netState._joinedConfirmed && netState.active) {
+                        showToast('接続先が見つかりませんでした。IDを確認してください');
+                        resetPeerConnection();
+                    }
+                }, 4000);
+                return;
+            }
+
+            const peerIdInternal = 'ld-' + targetId.toLowerCase();
+            try {
+                const peer = createPeerInstance();
+                netState.peer = peer;
+
+                peer.on('open', () => {
+                    if (netState._joinedConfirmed) return; // 既に同一ブラウザ通信で接続完了していれば二重接続しない
+                    const attemptConnect = () => {
+                        if (!netState.active || netState._joinedConfirmed) return;
+                        try {
+                            const conn = peer.connect(peerIdInternal, { reliable: true });
+                            netState.hostConn = conn;
+
+                            conn.on('open', () => {
+                                if (netState._joinedConfirmed) {
+                                    try { conn.close(); } catch (e) {}
+                                    return;
+                                }
+                                conn.send({ type: 'JOIN_REQ', clientId, playerName: myName });
+                            });
+
+                            conn.on('data', (data) => {
+                                if (data && data.targetClient && data.targetClient !== clientId) return;
+                                handleGuestReceiveData(data);
+                            });
+
+                            conn.on('close', () => {
+                                if (netState._joinedConfirmed && netState.active) {
+                                    showToast('ホストとの接続が切れました');
+                                    resetPeerConnection();
+                                }
+                            });
+
+                            conn.on('error', (err) => {
+                                console.warn('PeerJS Conn Error:', err);
+                            });
+                        } catch (e) {}
+                    };
+
+                    attemptConnect();
+                    let retryCount = 0;
+                    netState._joinRetryTimer = setInterval(() => {
+                        if (!netState.active || netState._joinedConfirmed) {
+                            clearInterval(netState._joinRetryTimer);
+                            netState._joinRetryTimer = null;
+                            return;
+                        }
+                        retryCount++;
+                        if (retryCount >= 4) {
+                            clearInterval(netState._joinRetryTimer);
+                            netState._joinRetryTimer = null;
+                            showToast('部屋に接続できませんでした。接続IDを確認してください');
+                            resetPeerConnection();
+                            return;
+                        }
+                        if (netState.hostConn && netState.hostConn.open) {
+                            netState.hostConn.send({ type: 'JOIN_REQ', clientId, playerName: myName });
+                        } else {
+                            attemptConnect();
+                        }
+                    }, 2200);
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('PeerJS Guest Error:', err);
+                    if (!netState._joinedConfirmed && netState.active) {
+                        setTimeout(() => {
+                            if (!netState._joinedConfirmed && netState.active) {
+                                showToast('接続IDが見つかりませんでした。ホストのIDを確認してください');
+                                resetPeerConnection();
+                            }
+                        }, 1500);
+                    }
+                });
+            } catch (e) {
+                setTimeout(() => {
+                    if (!netState._joinedConfirmed && netState.active) {
+                        showToast('通信の初期化に失敗しました');
+                        resetPeerConnection();
+                    }
+                }, 2000);
+            }
+        }
+
+        function handleGuestReceiveData(data) {
+            if (!data || typeof data !== 'object') return;
+            if (data.type === 'ROOM_FULL') {
+                showToast('満員のため入室できませんでした');
+                resetPeerConnection();
+                return;
+            }
+            if (data.type === 'HOST_ENDED_GAME') {
+                clearTimeout(cpuTimer);
+                gameState.isGameStarted = false;
+                gameState.phase = 'ROLL';
+                renderPieces([]);
+                updateUI();
+                document.getElementById('win-modal').classList.add('hidden');
+                document.getElementById('setup-modal').classList.remove('hidden');
+                showToast('ホストが対局を終了しました');
+                return;
+            }
+            if (data.type === 'WELCOME') {
+                if (netState._joinedConfirmed) return; // 二重WELCOME受信の重複処理を防止
+                netState._joinedConfirmed = true;
+                if (netState._joinRetryTimer) {
+                    clearInterval(netState._joinRetryTimer);
+                    netState._joinRetryTimer = null;
+                }
+                netState.myPlayerId = data.seatId;
+                netState.seatNames = data.seatNames || {};
+                if (netState._myName) netState.seatNames[data.seatId] = netState._myName;
+                updatePeerUIStatus(`接続完了 (${PLAYER_CONFIG[data.seatId].name})`, true);
+                document.getElementById('peer-player-name').disabled = false;
+                document.getElementById('peer-update-name-btn').classList.remove('hidden');
+                document.getElementById('peer-join-panel').classList.add('hidden');
+                document.getElementById('peer-host-btn').classList.add('hidden');
+                document.getElementById('peer-disconnect-btn').classList.remove('hidden');
+                document.getElementById('peer-guest-wait-msg').classList.remove('hidden');
+                document.getElementById('start-game-btn').classList.add('hidden');
+                ['select-p0', 'select-p1', 'select-p2', 'select-p3', 'select-spawn-rule', 'select-win-rule'].forEach(id => {
+                    document.getElementById(id).disabled = true;
+                });
+                const hostDisp = netState.seatNames[0] ? `（ホスト: ${netState.seatNames[0]}）` : '';
+                showToast(`あなたは「${PLAYER_CONFIG[data.seatId].name}」担当で入室しました！${hostDisp}`);
+            } else if (data.type === 'STATE_SYNC') {
+                applySyncedState(data);
+            }
+        }
+
+        function sendToHost(payload) {
+            const clientId = getOrCreateClientId();
+            if (netState.hostConn && netState.hostConn.open) {
+                netState.hostConn.send({ ...payload, clientId });
+            } else if (netState._bc) {
+                netState._bc.postMessage({ ...payload, clientId });
+            }
+        }
+
+        function handleGuestDisconnectCleanup(peerId) {
+            const seatId = netState.guestSeatMap[peerId];
+            if (seatId === undefined) return;
+            const leftName = netState.seatNames[seatId] || 'ゲスト';
+            const seatColorName = PLAYER_CONFIG[seatId].name;
+            delete netState.guestSeatMap[peerId];
+            delete netState.seatNames[seatId];
+
+            const count = Object.keys(netState.guestSeatMap).length;
+            document.getElementById('peer-guests-info').textContent =
+                count > 0 ? `参加者 ${count}名が接続中！（空席はCPUまたはローカル操作）` : '参加待機中...（空席はCPUまたはローカル操作）';
+            renderHostMemberList();
+
+            const disconnectMsg = `⚠️ ${leftName} (${seatColorName}) が切断しました。CPUが代わりに操作します`;
+            showToast(disconnectMsg);
+
+            if (gameState.isGameStarted && gameState.players[seatId]) {
+                gameState.players[seatId].type = 'cpu';
+                const badgeEl = document.getElementById(`badge-p${seatId}`);
+                const nameEl = document.getElementById(`name-p${seatId}`);
+                if (nameEl) nameEl.textContent = `${seatColorName} (CPU交代)`;
+                if (badgeEl) badgeEl.textContent = 'CPU';
+                statusText.textContent = disconnectMsg;
+                updateUI();
+                broadcastState([], false, disconnectMsg);
+                if (gameState.turn === seatId && gameState.phase === 'ROLL') {
+                    triggerCpuIfNeeded();
+                } else if (gameState.turn === seatId && gameState.phase === 'SELECT') {
+                    const movable = getMovablePieces(seatId, gameState.diceValue);
+                    if (movable.length > 0) {
+                        const chosen = chooseCpuMove(seatId, movable);
+                        setTimeout(() => executeMove(chosen.playerId, chosen.pieceIndex, chosen.toStep), 550);
+                    } else {
+                        nextTurn();
+                    }
+                }
+            }
+        }
+
+        function setupHostConnection(conn) {
+            // 空いている席 (1, 2, 3) を割り当て（対局中はCPU枠を優先して引き継ぎ）
+            const usedSeats = new Set(Object.values(netState.guestSeatMap));
+            let assignedSeat = -1;
+            if (gameState.isGameStarted) {
+                for (let s = 1; s <= 3; s++) {
+                    if (!usedSeats.has(s) && gameState.players[s] && gameState.players[s].type === 'cpu') {
+                        assignedSeat = s;
+                        break;
+                    }
+                }
+            } else {
+                for (let s = 1; s <= 3; s++) {
+                    if (!usedSeats.has(s) && document.getElementById(`select-p${s}`).value !== 'none') {
+                        assignedSeat = s;
+                        break;
+                    }
+                }
+                if (assignedSeat === -1) {
+                    for (let s = 1; s <= 3; s++) {
+                        if (!usedSeats.has(s)) {
+                            assignedSeat = s;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (assignedSeat === -1) {
+                try { conn.send({ type: 'ROOM_FULL' }); } catch (e) {}
+                return;
+            }
+
+            netState.connections.push(conn);
+            netState.guestSeatMap[conn.peer] = assignedSeat;
+            netState.seatNames[assignedSeat] = 'ゲスト';
+            document.getElementById(`select-p${assignedSeat}`).value = 'human';
+
+            if (gameState.isGameStarted && gameState.players[assignedSeat]) {
+                gameState.players[assignedSeat].type = 'human';
+                const baseName = PLAYER_CONFIG[assignedSeat].name;
+                const badgeEl = document.getElementById(`badge-p${assignedSeat}`);
+                const nameEl = document.getElementById(`name-p${assignedSeat}`);
+                if (nameEl) nameEl.textContent = `ゲスト (${baseName})`;
+                if (badgeEl) badgeEl.textContent = 'ONLINE';
+                updateUI();
+            }
+
+            const updateGuestCountText = () => {
+                const count = Object.keys(netState.guestSeatMap).length;
+                document.getElementById('peer-guests-info').textContent =
+                    count > 0 ? `参加者 ${count}名が接続中！（空席はCPUまたはローカル操作）` : '参加待機中...（空席はCPUまたはローカル操作）';
+                renderHostMemberList();
+            };
+            updateGuestCountText();
+
+            conn.on('open', () => {
+                conn.send({ type: 'WELCOME', seatId: assignedSeat, seatNames: netState.seatNames });
+                if (gameState.isGameStarted) {
+                    broadcastState([], true);
+                }
+            });
+
+            conn.on('data', (data) => {
+                handleHostReceiveData(conn.peer, data);
+            });
+
+            conn.on('close', () => {
+                netState.connections = netState.connections.filter(c => c !== conn);
+                handleGuestDisconnectCleanup(conn.peer);
+            });
+        }
+
+        function handleHostReceiveData(peerId, data) {
+            if (!data || typeof data !== 'object') return;
+            const seatId = netState.guestSeatMap[peerId];
+            if (seatId === undefined) return;
+
+            if (data.type === 'HELLO_NAME') {
+                const guestName = (data.playerName || '').trim() || 'ゲスト';
+                netState.seatNames[seatId] = guestName;
+                renderHostMemberList();
+                if (gameState.isGameStarted && gameState.players[seatId]) {
+                    const baseName = PLAYER_CONFIG[seatId].name;
+                    const nameEl = document.getElementById(`name-p${seatId}`);
+                    if (nameEl) {
+                        nameEl.textContent = `${guestName} (${baseName})`;
+                    }
+                }
+                if (data.isRename) {
+                    showToast(`✏️ ${PLAYER_CONFIG[seatId].name}が名前を「${guestName}」に変更しました`);
+                    broadcastState([], false);
+                } else if (gameState.isGameStarted) {
+                    const midJoinMsg = `🎉 「${guestName}」が${PLAYER_CONFIG[seatId].name}(CPU枠)に途中参加しました！`;
+                    showToast(midJoinMsg);
+                    if (gameState.turn === seatId && gameState.phase === 'ROLL') {
+                        clearTimeout(cpuTimer);
+                        statusText.textContent = `${guestName}のターンです！サイコロを振ってください`;
+                    }
+                    updateUI();
+                    broadcastState([], true, midJoinMsg);
+                } else {
+                    showToast(`🎉 「${guestName}」が${PLAYER_CONFIG[seatId].name}席に入室しました！`);
+                    broadcastState([], false);
+                }
+            } else if (data.type === 'GUEST_LEAVE') {
+                netState.connections = netState.connections.filter(c => c.peer !== peerId);
+                handleGuestDisconnectCleanup(peerId);
+            } else if (data.type === 'REQ_ROLL' && gameState.turn === seatId && gameState.phase === 'ROLL') {
+                rollDice();
+            } else if (data.type === 'REQ_SELECT' && gameState.turn === seatId && gameState.phase === 'SELECT') {
+                const movable = getMovablePieces(seatId, gameState.diceValue);
+                const target = movable.find(m => m.pieceIndex === data.pieceIndex);
+                if (target) {
+                    executeMove(seatId, data.pieceIndex, target.toStep);
+                }
+            }
+        }
+
+        // Canvas等外部WebSocket制限時の同一ブラウザタブ間フォールバック（ホスト）
+        function setupLocalChannelHost(shortId) {
+            document.getElementById('peer-my-id').value = shortId;
+            updatePeerUIStatus('ローカル通信待機中', true);
+            showToast('接続IDを発行しました！（同一ブラウザ内対戦対応）');
+
+            if (typeof BroadcastChannel !== 'undefined') {
+                const bc = new BroadcastChannel('ludo-room-' + shortId);
+                netState._bc = bc;
+                bc.onmessage = (ev) => {
+                    const msg = ev.data;
+                    if (!msg) return;
+                    if (msg.type === 'BC_JOIN') {
+                        const fakePeerId = msg.clientId;
+                        const guestName = (msg.playerName || '').trim() || 'ゲスト';
+                        if (!netState.guestSeatMap[fakePeerId]) {
+                            const usedSeats = new Set(Object.values(netState.guestSeatMap));
+                            let assigned = -1;
+                            if (gameState.isGameStarted) {
+                                for (let s = 1; s <= 3; s++) {
+                                    if (!usedSeats.has(s) && gameState.players[s] && gameState.players[s].type === 'cpu') {
+                                        assigned = s;
+                                        break;
+                                    }
+                                }
+                            } else {
+                                assigned = 1;
+                                while (usedSeats.has(assigned) && assigned <= 3) assigned++;
+                                if (assigned > 3) assigned = -1;
+                            }
+                            if (assigned === -1) {
+                                bc.postMessage({ type: 'ROOM_FULL', targetClient: fakePeerId });
+                                return;
+                            }
+                            netState.guestSeatMap[fakePeerId] = assigned;
+                            netState.seatNames[assigned] = guestName;
+                            document.getElementById(`select-p${assigned}`).value = 'human';
+                            const count = Object.keys(netState.guestSeatMap).length;
+                            document.getElementById('peer-guests-info').textContent = `参加者 ${count}名が接続中！`;
+                            renderHostMemberList();
+                            if (gameState.isGameStarted && gameState.players[assigned]) {
+                                gameState.players[assigned].type = 'human';
+                                const baseName = PLAYER_CONFIG[assigned].name;
+                                const badgeEl = document.getElementById(`badge-p${assigned}`);
+                                const nameEl = document.getElementById(`name-p${assigned}`);
+                                if (nameEl) nameEl.textContent = `${guestName} (${baseName})`;
+                                if (badgeEl) badgeEl.textContent = 'ONLINE';
+                                const midJoinMsg = `🎉 「${guestName}」が${baseName}(CPU枠)に途中参加しました！`;
+                                showToast(midJoinMsg);
+                                if (gameState.turn === assigned && gameState.phase === 'ROLL') {
+                                    clearTimeout(cpuTimer);
+                                    statusText.textContent = `${guestName}のターンです！サイコロを振ってください`;
+                                }
+                                updateUI();
+                                bc.postMessage({ type: 'WELCOME', seatId: assigned, seatNames: netState.seatNames, targetClient: fakePeerId });
+                                broadcastState([], true, midJoinMsg);
+                                return;
+                            } else {
+                                showToast(`🎉 「${guestName}」が${PLAYER_CONFIG[assigned].name}席に入室しました！`);
+                            }
+                        }
+                        bc.postMessage({ type: 'WELCOME', seatId: netState.guestSeatMap[fakePeerId], seatNames: netState.seatNames, targetClient: fakePeerId });
+                    } else if (msg.type === 'REQ_ROLL' || msg.type === 'REQ_SELECT' || msg.type === 'GUEST_LEAVE' || msg.type === 'HELLO_NAME') {
+                        handleHostReceiveData(msg.clientId, msg);
+                    }
+                };
+            }
+        }
+
+        // ゲストとしてホストの接続IDへ接続
+        function joinPeerHost() {
+            const targetId = document.getElementById('peer-target-id').value.trim().toUpperCase();
+            if (!targetId) {
+                showToast('ホストの接続IDを入力してください');
+                return;
+            }
+            if (typeof Peer === 'undefined') {
+                showToast('PeerJSの読み込みに失敗しました');
+                return;
+            }
+
+            const myName = getMyNetPlayerName('ゲスト');
+            resetPeerConnection();
+            netState.active = true;
+            netState.isHost = false;
+            netState._myName = myName;
+            document.getElementById('peer-player-name').disabled = false;
+            updatePeerUIStatus('接続中...', false);
+
+            const peerIdInternal = 'ld-' + targetId.toLowerCase();
+            try {
+                const peer = new Peer();
+                netState.peer = peer;
+
+                peer.on('open', () => {
+                    try {
+                        const conn = peer.connect(peerIdInternal, { reliable: true });
+                        netState.hostConn = conn;
+
+                        conn.on('open', () => {
+                            updatePeerUIStatus('接続済み', true);
+                            conn.send({ type: 'HELLO_NAME', playerName: myName });
+                        });
+
+                        conn.on('data', (data) => {
+                            handleGuestReceiveData(data);
+                        });
+
+                        conn.on('close', () => {
+                            showToast('ホストとの接続が切れました');
+                            resetPeerConnection();
+                        });
+
+                        conn.on('error', () => {
+                            fallbackLocalGuest(targetId, myName);
+                        });
+                    } catch (e) {
+                        fallbackLocalGuest(targetId, myName);
+                    }
+                });
+
+                peer.on('error', () => {
+                    fallbackLocalGuest(targetId, myName);
+                });
+            } catch (e) {
+                fallbackLocalGuest(targetId, myName);
+            }
+        }
+
+        function fallbackLocalGuest(targetId, myName) {
+            if (typeof BroadcastChannel === 'undefined') {
+                showToast('接続に失敗しました。IDを確認してください');
+                resetPeerConnection();
+                return;
+            }
+            const clientId = 'guest-' + Math.random().toString(36).slice(2, 8);
+            netState._clientId = clientId;
+            const bc = new BroadcastChannel('ludo-room-' + targetId);
+            netState._bc = bc;
+            bc.onmessage = (ev) => {
+                const msg = ev.data;
+                if (!msg) return;
+                if (msg.targetClient && msg.targetClient !== clientId) return;
+                handleGuestReceiveData(msg);
+            };
+            bc.postMessage({ type: 'BC_JOIN', clientId, playerName: myName || 'ゲスト' });
+        }
+
+        function handleGuestReceiveData(data) {
+            if (!data || typeof data !== 'object') return;
+            if (data.type === 'ROOM_FULL') {
+                showToast('満員のため入室できませんでした');
+                resetPeerConnection();
+                return;
+            }
+            if (data.type === 'HOST_ENDED_GAME') {
+                clearTimeout(cpuTimer);
+                gameState.isGameStarted = false;
+                gameState.phase = 'ROLL';
+                renderPieces([]);
+                updateUI();
+                document.getElementById('win-modal').classList.add('hidden');
+                document.getElementById('setup-modal').classList.remove('hidden');
+                showToast('ホストが対局を終了しました');
+                return;
+            }
+            if (data.type === 'WELCOME') {
+                netState.myPlayerId = data.seatId;
+                netState.seatNames = data.seatNames || {};
+                if (netState._myName) netState.seatNames[data.seatId] = netState._myName;
+                updatePeerUIStatus(`接続完了 (${PLAYER_CONFIG[data.seatId].name})`, true);
+                document.getElementById('peer-player-name').disabled = false;
+                document.getElementById('peer-update-name-btn').classList.remove('hidden');
+                document.getElementById('peer-join-panel').classList.add('hidden');
+                document.getElementById('peer-host-btn').classList.add('hidden');
+                document.getElementById('peer-disconnect-btn').classList.remove('hidden');
+                document.getElementById('peer-guest-wait-msg').classList.remove('hidden');
+                document.getElementById('start-game-btn').classList.add('hidden');
+                ['select-p0', 'select-p1', 'select-p2', 'select-p3', 'select-spawn-rule', 'select-win-rule'].forEach(id => {
+                    document.getElementById(id).disabled = true;
+                });
+                const hostDisp = netState.seatNames[0] ? `（ホスト: ${netState.seatNames[0]}）` : '';
+                showToast(`あなたは「${PLAYER_CONFIG[data.seatId].name}」担当で入室しました！${hostDisp}`);
+            } else if (data.type === 'STATE_SYNC') {
+                applySyncedState(data);
+            }
+        }
+
+        function sendToHost(payload) {
+            if (netState.hostConn && netState.hostConn.open) {
+                netState.hostConn.send(payload);
+            } else if (netState._bc) {
+                netState._bc.postMessage({ ...payload, clientId: netState._clientId });
+            }
+        }
+
+        function broadcastState(movableList = [], isStart = false, alertToast = '') {
+            if (!netState.active || !netState.isHost) return;
+            const packet = {
+                type: 'STATE_SYNC',
+                isStart,
+                alertToast,
+                seatNames: netState.seatNames,
+                gameState: JSON.parse(JSON.stringify(gameState)),
+                statusText: statusText.textContent,
+                movableList
+            };
+            netState.connections.forEach(conn => {
+                if (conn.open) {
+                    try { conn.send(packet); } catch (e) {}
+                }
+            });
+            if (netState._bc) {
+                try { netState._bc.postMessage(packet); } catch (e) {}
+            }
+        }
+
+        function applySyncedState(packet) {
+            gameState = packet.gameState;
+            if (packet.seatNames) {
+                netState.seatNames = packet.seatNames;
+            }
+            if (packet.alertToast) {
+                showToast(packet.alertToast);
+            }
+            if (packet.isStart || gameState.isGameStarted) {
+                if (packet.isStart) {
+                    document.getElementById('setup-modal').classList.add('hidden');
+                    document.getElementById('win-modal').classList.add('hidden');
+                    document.getElementById('close-setup-btn').classList.remove('hidden');
+                }
+                gameState.players.forEach(p => {
+                    const badgeEl = document.getElementById(`badge-p${p.id}`);
+                    const nameEl = document.getElementById(`name-p${p.id}`);
+                    const baseName = PLAYER_CONFIG[p.id].name;
+                    const customName = netState.seatNames && netState.seatNames[p.id] ? netState.seatNames[p.id] : '';
+                    if (p.type === 'human') {
+                        const isMe = p.id === netState.myPlayerId;
+                        if (isMe) {
+                            nameEl.textContent = customName ? `${customName} (${baseName})` : `${baseName} (あなた)`;
+                            badgeEl.textContent = 'YOU';
+                        } else {
+                            nameEl.textContent = customName ? `${customName} (${baseName})` : `${baseName} (通信相手)`;
+                            badgeEl.textContent = 'ONLINE';
+                        }
+                    } else if (p.type === 'cpu') {
+                        nameEl.textContent = baseName;
+                        badgeEl.textContent = 'CPU';
+                    } else {
+                        nameEl.textContent = baseName;
+                        badgeEl.textContent = '不参加';
+                    }
+                });
+            }
+
+            updateDiceUI(gameState.diceValue, gameState.phase === 'ANIMATING');
+            statusText.textContent = packet.statusText || '';
+
+            const myMovable = (gameState.phase === 'SELECT' && gameState.turn === netState.myPlayerId)
+                ? (packet.movableList || [])
+                : [];
+            renderPieces(myMovable);
+            updateUI();
+
+            if (gameState.phase === 'GAMEOVER') {
+                const winner = gameState.players[gameState.turn];
+                if (winner) {
+                    document.getElementById('winner-title').textContent = `${PLAYER_CONFIG[winner.id].name}の勝利！`;
+                    document.getElementById('winner-desc').textContent = gameState.winRule === 'one'
+                        ? '1つ目のコマが最初にゴールに到達しました！'
+                        : '4つすべてのコマがゴールに到達しました！';
+                    document.getElementById('win-modal').classList.remove('hidden');
+                }
+            }
+        }
+
+        // --- イベントリスナー登録 ---
+        rollBtn.addEventListener('click', rollDice);
+
+        document.getElementById('start-game-btn').addEventListener('click', () => {
+            sfx.init();
+            startNewGame();
+        });
+
+        document.getElementById('open-setup-btn').addEventListener('click', () => {
+            document.getElementById('setup-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('close-setup-btn').addEventListener('click', () => {
+            document.getElementById('setup-modal').classList.add('hidden');
+        });
+
+        document.getElementById('rules-btn').addEventListener('click', () => {
+            document.getElementById('rules-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('close-rules-btn').addEventListener('click', () => {
+            document.getElementById('rules-modal').classList.add('hidden');
+        });
+
+        document.getElementById('play-again-btn').addEventListener('click', () => {
+            document.getElementById('win-modal').classList.add('hidden');
+            document.getElementById('setup-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('sound-toggle-btn').addEventListener('click', (e) => {
+            sfx.enabled = !sfx.enabled;
+            e.currentTarget.textContent = sfx.enabled ? '🔊' : '🔇';
+            showToast(sfx.enabled ? '効果音: ON' : '効果音: OFF');
+        });
+
+        document.getElementById('peer-host-btn').addEventListener('click', initPeerHost);
+        document.getElementById('peer-update-name-btn').addEventListener('click', applyUpdatedPlayerName);
+        document.getElementById('peer-player-name').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && netState.active) {
+                e.preventDefault();
+                applyUpdatedPlayerName();
+            }
+        });
+        document.getElementById('peer-copy-id-btn').addEventListener('click', () => {
+            const idInput = document.getElementById('peer-my-id');
+            const idVal = idInput ? idInput.value.trim() : '';
+            if (!idVal || idVal === '発行中...' || idVal === 'ID発行中...') {
+                showToast('接続IDの発行完了をお待ちください');
+                return;
+            }
+            idInput.focus();
+            idInput.select();
+            idInput.setSelectionRange(0, idVal.length);
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (e) {}
+            if (copied) {
+                showToast(`接続ID「${idVal}」をコピーしました！`);
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(idVal)
+                    .then(() => showToast(`接続ID「${idVal}」をコピーしました！`))
+                    .catch(() => showToast('コピーに失敗しました。手動で選択してコピーしてください'));
+            } else {
+                showToast('コピーに失敗しました。手動で選択してコピーしてください');
+            }
+        });
+        document.getElementById('peer-join-btn').addEventListener('click', joinPeerHost);
+        document.getElementById('peer-disconnect-btn').addEventListener('click', () => {
+            if (netState.active && !netState.isHost) {
+                sendToHost({ type: 'GUEST_LEAVE' });
+            }
+            resetPeerConnection();
+            showToast('通信を切断しました');
+        });
+
+        document.getElementById('host-end-game-btn').addEventListener('click', () => {
+            if (netState.active && !netState.isHost) return;
+            document.getElementById('host-end-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('cancel-host-end-btn').addEventListener('click', () => {
+            document.getElementById('host-end-modal').classList.add('hidden');
+        });
+
+        document.getElementById('confirm-host-end-btn').addEventListener('click', () => {
+            if (netState.active && !netState.isHost) return;
+            document.getElementById('host-end-modal').classList.add('hidden');
+            clearTimeout(cpuTimer);
+            gameState.isGameStarted = false;
+            gameState.phase = 'ROLL';
+            renderPieces([]);
+            updateUI();
+            document.getElementById('win-modal').classList.add('hidden');
+            document.getElementById('setup-modal').classList.remove('hidden');
+            showToast('対局を終了しました');
+
+            if (netState.active && netState.isHost) {
+                const packet = { type: 'HOST_ENDED_GAME' };
+                netState.connections.forEach(conn => {
+                    if (conn.open) {
+                        try { conn.send(packet); } catch (e) {}
+                    }
+                });
+                if (netState._bc) {
+                    try { netState._bc.postMessage(packet); } catch (e) {}
+                }
+            }
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (netState.active && !netState.isHost) {
+                sendToHost({ type: 'GUEST_LEAVE' });
+            }
+        });
+
+        // 初期描画
+        buildBoardGrid();
+        updateDiceUI(1, false);
+    </script>
+</body>
+</html>
